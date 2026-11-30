@@ -407,12 +407,25 @@ function filterItems() {
 function updateSourceProcess() {
   const itemId = document.getElementById('item_id').value;
   const sourceProcessIdInput = document.getElementById('source_process_id');
-  
-  const selectedItem = itemsData.find(item => item.id == itemId);
-  
+  const currentSourceProcessId = sourceProcessIdInput.value;
+
+  // Match by BOTH item id AND the already-set source_process_id so we don't
+  // accidentally pick a different process entry for the same item (e.g. VMC vs Completed).
+  let selectedItem = itemsData.find(
+    item => item.id == itemId && item.processId == currentSourceProcessId
+  );
+
+  // Fallback: if no process is locked yet, take the first entry for the item
+  if (!selectedItem) {
+    selectedItem = itemsData.find(item => item.id == itemId);
+  }
+
   if (selectedItem) {
-    sourceProcessIdInput.value = selectedItem.processId;
-    
+    // Only update source_process_id if it wasn't already set (i.e. user just chose the item)
+    if (!currentSourceProcessId) {
+      sourceProcessIdInput.value = selectedItem.processId;
+    }
+
     // Update visual display
     document.getElementById('source_display').textContent = `${selectedItem.code} — ${selectedItem.name}`;
     document.getElementById('process_display').textContent = selectedItem.processName;
