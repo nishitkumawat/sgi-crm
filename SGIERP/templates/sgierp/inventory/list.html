@@ -114,7 +114,11 @@
             <!-- <td>{{ entry.price|floatformat:2 }}</td> -->
             <td>
               {% if entry.assigned_to %}
+              {% if entry.assigned_to.phone %}
+              <a href="tel:{{ entry.assigned_to.phone }}" style="color:var(--sgi-primary);text-decoration:none;" title="Call {{ entry.assigned_to.name }}">{{ entry.assigned_to.name }}</a>
+              {% else %}
               <span style="color:var(--sgi-primary);">{{ entry.assigned_to.name }}</span>
+              {% endif %}
               {% else %}
               <span class="text-muted">—</span>
               {% endif %}
@@ -137,19 +141,6 @@
                 <a href="{% url 'sgierp:inventory_entry_edit' entry.id %}" class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm" title="Edit Entry" aria-label="Edit inventory entry">
                   <i class="bi bi-pencil"></i>
                 </a>
-                {% if entry.assigned_to and entry.assigned_to.phone %}
-                <a href="#"
-                   class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm wa-remind-btn"
-                   style="color:#25D366;"
-                   title="Send WhatsApp Reminder"
-                   data-phone="{{ entry.assigned_to.phone }}"
-                   data-name="{{ entry.assigned_to.name }}"
-                   data-item="{{ entry.item.name }}"
-                   data-qty="{{ entry.quantity|floatformat:2 }} {{ entry.item.unit }}"
-                   data-since="{{ entry.assigned_at|default:entry.updated_at|timesince }}">
-                  <i class="bi bi-whatsapp"></i>
-                </a>
-                {% endif %}
                 <form method="POST" action="{% url 'sgierp:inventory_entry_delete' entry.id %}" data-delete-action data-delete-confirm="Delete this inventory entry? Related history will also be removed." style="display:inline;margin:0;">
                   {% csrf_token %}
                   <button type="submit" class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm" style="color:var(--sgi-danger);" title="Delete Entry" aria-label="Delete inventory entry">
