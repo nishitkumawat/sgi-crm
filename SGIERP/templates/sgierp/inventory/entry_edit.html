@@ -1,0 +1,158 @@
+{% extends 'sgierp/base.html' %}
+{% block title %}Edit Stock — {{ entry.item.code }}{% endblock %}
+{% block page_title %}Edit Stock Entry{% endblock %}
+{% block breadcrumb %}
+{% if next_page == 'completed' %}
+<a href="{% url 'sgierp:completed_stock' %}" class="breadcrumb-parent">Completed Stock</a>
+{% else %}
+<a href="{% url 'sgierp:inventory' %}" class="breadcrumb-parent">Inventory</a>
+{% endif %}
+<span class="breadcrumb-sep"><i class="bi bi-chevron-right"></i></span>
+<span class="page-title">Edit {{ entry.item.code }}</span>
+{% endblock %}
+
+{% block content %}
+<div style="max-width:720px;">
+  <form method="POST" action="{% url 'sgierp:inventory_entry_edit' entry.id %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next_page }}">
+
+    <div class="sgi-card">
+      <div class="sgi-card-header">
+        <div class="sgi-card-title">
+          <div class="card-icon"><i class="bi bi-pencil-square"></i></div>
+          Edit Stock Entry — {{ entry.item.code }} ({{ entry.item.name }})
+        </div>
+      </div>
+
+      <div class="sgi-card-body">
+        <!-- Item Info -->
+        <div class="sgi-form-group" style="padding:12px 14px;background:var(--sgi-bg);border:1px solid var(--sgi-border);border-radius:8px;margin-bottom:16px;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            {% if entry.item.image %}
+            <img src="{{ entry.item.image.url }}" class="item-image-thumb" alt="{{ entry.item.name }}">
+            {% else %}
+            <div class="item-image-placeholder"><i class="bi bi-box"></i></div>
+            {% endif %}
+            <div>
+              <div style="font-weight:700;color:var(--sgi-primary);">{{ entry.item.code }}</div>
+              <div style="font-weight:600;">{{ entry.item.name }}</div>
+              <div style="font-size:12px;color:var(--sgi-text-muted);">Unit: {{ entry.item.unit }}</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Process -->
+        <div class="sgi-form-group">
+          <label class="sgi-label" for="process_id">
+            <i class="bi bi-diagram-3"></i> Process <span class="required">*</span>
+          </label>
+          <select class="sgi-select" id="process_id" name="process_id" required onchange="toggleAssigneeField()">
+            {% for p in processes %}
+            <option value="{{ p.id }}"
+              data-terminal="{% if p.is_completed_process or p.is_rejected_process %}1{% else %}0{% endif %}"
+              {% if form_data.process_id %}
+                {% if form_data.process_id == p.id|stringformat:'s' %}selected{% endif %}
+              {% else %}
+                {% if entry.process_id == p.id %}selected{% endif %}
+              {% endif %}>
+              {{ p.name }}
+            </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <!-- Quantity & Price -->
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+          <div class="sgi-form-group">
+            <label class="sgi-label" for="quantity">
+              <i class="bi bi-123"></i> Quantity ({{ entry.item.unit }}) <span class="required">*</span>
+            </label>
+            <input type="number" class="sgi-input" id="quantity" name="quantity"
+              min="0" step="0.01" required
+              value="{{ form_data.quantity|default:entry.quantity }}">
+          </div>
+
+          <div class="sgi-form-group">
+            <label class="sgi-label" for="price">
+              <i class="bi bi-currency-rupee"></i> Price (per unit)
+            </label>
+            <input type="number" class="sgi-input" id="price" name="price"
+              min="0" step="0.01"
+              value="{{ form_data.price|default:entry.price }}">
+          </div>
+        </div>
+
+        <!-- Assigned To -->
+        <div class="sgi-form-group">
+          <label class="sgi-label" for="assigned_to">
+            <i class="bi bi-person"></i> Assigned To
+          </label>
+          <select class="sgi-select" id="assigned_to" name="assigned_to">
+            <option value="">-- Unassigned --</option>
+            {% for a in assignees %}
+            <option value="{{ a.id }}"
+              {% if form_data %}
+                {% if form_data.assigned_to == a.id|stringformat:'s' %}selected{% endif %}
+              {% else %}
+                {% if entry.assigned_to_id == a.id %}selected{% endif %}
+              {% endif %}>
+              {{ a.name }}{% if a.department %} ({{ a.department }}){% endif %}
+            </option>
+            {% endfor %}
+          </select>
+          <small id="assignee_terminal_hint" style="color:var(--sgi-text-muted);font-size:12px;display:none;">
+            <i class="bi bi-info-circle"></i> Assignee is cleared for Completed/Rejected processes.
+          </small>
+        </div>
+
+        <!-- Remarks -->
+        <div class="sgi-form-group">
+          <label class="sgi-label" for="remarks">
+            <i class="bi bi-chat-text"></i> Reason / Remarks
+          </label>
+          <input type="text" class="sgi-input" id="remarks" name="remarks"
+            value="{{ form_data.remarks|default:'' }}"
+            placeholder="Optional note for history log">
+        </div>
+
+        <!-- Actions -->
+        <div style="display:flex;gap:12px;margin-top:8px;flex-wrap:wrap;">
+          <button type="submit" class="btn-sgi btn-sgi-primary">
+            <i class="bi bi-check-lg"></i> Save Changes
+          </button>
+          {% if next_page == 'completed' %}
+          <a href="{% url 'sgierp:completed_stock' %}" class="btn-sgi btn-sgi-outline">
+            <i class="bi bi-x-circle"></i> Cancel
+          </a>
+          {% else %}
+          <a href="{% url 'sgierp:inventory' %}" class="btn-sgi btn-sgi-outline">
+            <i class="bi bi-x-circle"></i> Cancel
+          </a>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </form>
+</div>
+
+<script>
+function toggleAssigneeField() {
+  const procSelect = document.getElementById('process_id');
+  const assigneeSelect = document.getElementById('assigned_to');
+  const hint = document.getElementById('assignee_terminal_hint');
+  if (!procSelect || !assigneeSelect) return;
+  const opt = procSelect.options[procSelect.selectedIndex];
+  const isTerminal = opt && opt.dataset.terminal === '1';
+  if (isTerminal) {
+    assigneeSelect.value = '';
+    assigneeSelect.disabled = true;
+    if (hint) hint.style.display = 'block';
+  } else {
+    assigneeSelect.disabled = false;
+    if (hint) hint.style.display = 'none';
+  }
+}
+document.addEventListener('DOMContentLoaded', toggleAssigneeField);
+</script>
+{% endblock %}

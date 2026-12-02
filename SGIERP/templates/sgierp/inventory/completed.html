@@ -108,12 +108,26 @@
                 {% endif %}
               </td>
               <td>
-                <a href="{% url 'sgierp:stock_move' %}?item={{ entry.item.id }}&process={{ completed_process.id }}" class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm" title="Move back to another process" aria-label="Move {{ entry.item.code }} back to another process">
-                  <i class="bi bi-arrow-left-right"></i>
-                </a>
-                <a href="{% url 'sgierp:item_detail' entry.item.id %}" class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm" title="View Item" aria-label="View {{ entry.item.code }}">
-                  <i class="bi bi-eye"></i>
-                </a>
+                <div style="display:flex;gap:6px;flex-wrap:nowrap;align-items:center;">
+                  <a href="{% url 'sgierp:stock_move' %}?item={{ entry.item.id }}&process={{ completed_process.id }}" class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm" title="Move back to another process" aria-label="Move {{ entry.item.code }} back to another process">
+                    <i class="bi bi-arrow-left-right"></i>
+                  </a>
+                  <a href="{% url 'sgierp:item_detail' entry.item.id %}" class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm" title="View Item" aria-label="View {{ entry.item.code }}">
+                    <i class="bi bi-eye"></i>
+                  </a>
+                  {% if entry.entries.0 %}
+                  <a href="{% url 'sgierp:inventory_entry_edit' entry.entries.0.id %}?next=completed" class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm" title="Edit Entry" aria-label="Edit {{ entry.item.code }}">
+                    <i class="bi bi-pencil"></i>
+                  </a>
+                  <form method="POST" action="{% url 'sgierp:inventory_entry_delete' entry.entries.0.id %}" data-delete-action data-delete-confirm="Delete this completed stock entry? Related history will also be removed." style="display:inline;margin:0;">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="completed">
+                    <button type="submit" class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm" style="color:var(--sgi-danger);" title="Delete Entry" aria-label="Delete {{ entry.item.code }}">
+                      <i class="bi bi-trash"></i>
+                    </button>
+                  </form>
+                  {% endif %}
+                </div>
               </td>
             </tr>
             {% endfor %}

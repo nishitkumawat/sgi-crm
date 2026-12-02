@@ -193,6 +193,9 @@
         <input type="hidden" id="assigned_id" name="assigned_id">
         <div class="autocomplete-suggestions" id="assignee_suggestions"></div>
       </div>
+      <small style="color:var(--sgi-text-muted);font-size:12px;display:none;" id="assignee_hint">
+        <i class="bi bi-info-circle"></i> Assignment is skipped for Completed process
+      </small>
     </div>
 
     <div class="sgi-form-group">
@@ -484,10 +487,22 @@ function updateItemDisplay() {
 
 function updateProcessDisplay() {
   const processId = processIdInput.value;
+  const selectedProcess = processesData.find(p => p.id == processId);
+  const isCompleted = !!(selectedProcess && selectedProcess.isCompleted);
+  const hint = document.getElementById('assignee_hint');
+  assigneeSearch.disabled = isCompleted;
+  if (isCompleted) {
+    assigneeSearch.value = '';
+    assignedIdInput.value = '';
+    assigneeSuggestions.classList.remove('show');
+    if (hint) hint.style.display = 'block';
+    updateAssigneeDisplay();
+  } else if (hint) {
+    hint.style.display = 'none';
+  }
   if (processId) {
-    const process = processesData.find(p => p.id == processId);
-    if (process) {
-      document.getElementById('process_display').textContent = process.name;
+    if (selectedProcess) {
+      document.getElementById('process_display').textContent = selectedProcess.name;
     }
   } else {
     document.getElementById('process_display').textContent = '--';

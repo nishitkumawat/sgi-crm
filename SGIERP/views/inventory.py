@@ -2,8 +2,10 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import HttpResponse
 from django.contrib import messages
-from django.db import models
-from django.db.models import Sum, Q, Prefetch
+from django.db import models, transaction
+from django.db.models import Sum, Q, Prefetch, F
+from django.db.models.functions import Coalesce
+from decimal import Decimal, InvalidOperation
 from django.core.paginator import Paginator
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -619,7 +621,7 @@ def inventory_list(request):
     ).select_related(
         'item', 'process', 'assigned_to'
     ).only(
-        'id', 'quantity', 'price', 'assigned_at',
+        'id', 'quantity', 'price', 'assigned_at', 'updated_at',
         'item__id', 'item__code', 'item__name', 'item__is_active', 'item__unit',
         'process__id', 'process__name', 'process__order', 'process__is_completed_process',
         'process__is_rejected_process',
@@ -648,7 +650,9 @@ def inventory_list(request):
             Q(process__is_completed_process=True) | Q(process__is_rejected_process=True)
         )
 
-    entries_qs = entries_qs.order_by('item__code', 'process__order', 'process__name')
+    entries_qs = entries_qs.annotate(
+        _assigned_sort=Coalesce('assigned_at', 'updated_at')
+    ).order_by(F('_assigned_sort').desc(nulls_last=True), '-id')
     inventory_totals = entries_qs.aggregate(quantity=Sum('quantity'), price=Sum('price'))
 
     # Pagination
@@ -872,6 +876,168 @@ def item_delete(request, item_id):
 
 
 @sgi_login_required
+@sgi_login_required
+def inventory_entry_edit(request, entry_id):
+    """Edit an inventory entry (ItemProcess) and log the change in StockHistory."""
+    user = get_sgi_user(request)
+    entry = get_object_or_404(
+        ItemProcess.objects.select_related('item', 'process', 'assigned_to'),
+        id=entry_id,
+    )
+    next_page = (request.POST.get('next') or request.GET.get('next') or 'inventory').strip()
+    processes = Process.objects.filter(
+        Q(is_active=True) | Q(id=entry.process_id)
+    ).order_by('order', 'name')
+    assignee_filter = Q(is_active=True)
+    if entry.assigned_to_id:
+        assignee_filter |= Q(id=entry.assigned_to_id)
+    assignees = Assignee.objects.filter(assignee_filter).order_by('name')
+
+    if request.method == 'POST':
+        process_id = request.POST.get('process_id', '').strip()
+        qty_raw = request.POST.get('quantity', '').strip()
+        price_raw = request.POST.get('price', '').strip()
+        assigned_to_id = request.POST.get('assigned_to', '').strip()
+        remarks = request.POST.get('remarks', '').strip()
+
+        errors = []
+        new_process = None
+        if not process_id:
+            errors.append('Process is required.')
+        else:
+            new_process = Process.objects.filter(id=process_id).first()
+            if not new_process:
+                errors.append('Selected process was not found.')
+
+        try:
+            new_qty = Decimal(qty_raw)
+            if new_qty < 0:
+                raise InvalidOperation()
+        except (InvalidOperation, ValueError):
+            errors.append('Quantity must be a valid non-negative number.')
+            new_qty = entry.quantity
+
+        try:
+            new_price = Decimal(price_raw) if price_raw else Decimal('0')
+            if new_price < 0:
+                raise InvalidOperation()
+        except (InvalidOperation, ValueError):
+            errors.append('Price must be a valid non-negative number.')
+            new_price = entry.price
+
+        new_assignee = None
+        if assigned_to_id:
+            new_assignee = Assignee.objects.filter(id=assigned_to_id).first()
+            if not new_assignee:
+                errors.append('Selected assignee was not found.')
+
+        if new_process and (new_process.is_completed_process or new_process.is_rejected_process):
+            new_assignee = None
+
+        existing_target = None
+        if not errors and new_process and new_process.id != entry.process_id:
+            existing_target = ItemProcess.objects.filter(
+                item=entry.item,
+                process=new_process,
+            ).exclude(id=entry.id).first()
+            if existing_target and existing_target.quantity > 0:
+                errors.append(
+                    f"An entry for {entry.item.code} in {new_process.name} already exists "
+                    f"({existing_target.quantity} {entry.item.unit}). Use Move Stock to transfer stock."
+                )
+
+        if errors:
+            for err in errors:
+                messages.error(request, err)
+            return render(request, 'sgierp/inventory/entry_edit.html', {
+                'entry': entry,
+                'processes': processes,
+                'assignees': assignees,
+                'next_page': next_page,
+                'form_data': {
+                    'process_id': process_id,
+                    'quantity': qty_raw,
+                    'price': price_raw,
+                    'assigned_to': assigned_to_id,
+                    'remarks': remarks,
+                },
+                'page_title': f'Edit Stock — {entry.item.code}',
+            })
+
+        old_process = entry.process
+        old_qty = entry.quantity
+        old_price = entry.price or Decimal('0')
+        old_assignee = entry.assigned_to
+
+        changes = []
+        if old_process.id != new_process.id:
+            changes.append(f"Process: {old_process.name} → {new_process.name}")
+        if old_qty != new_qty:
+            changes.append(f"Qty: {old_qty.normalize()} → {new_qty.normalize()} {entry.item.unit}")
+        old_assignee_id = old_assignee.id if old_assignee else None
+        new_assignee_id = new_assignee.id if new_assignee else None
+        if old_assignee_id != new_assignee_id:
+            changes.append(
+                f"Assignee: {old_assignee.name if old_assignee else 'Unassigned'} → "
+                f"{new_assignee.name if new_assignee else 'Unassigned'}"
+            )
+        if old_price != new_price:
+            changes.append(f"Price: {old_price.normalize()} → {new_price.normalize()}")
+
+        with transaction.atomic():
+            if existing_target and existing_target.quantity == 0:
+                existing_target.delete()
+
+            entry.process = new_process
+            entry.quantity = new_qty
+            entry.price = new_price
+            entry.assigned_to = new_assignee
+            if new_assignee is None:
+                entry.assigned_at = None
+            elif old_assignee_id != new_assignee_id or old_process.id != new_process.id:
+                entry.assigned_at = timezone.now()
+            entry.save()
+
+            if changes or remarks:
+                summary = f"{entry.item.code} edited: " + "; ".join(changes) if changes else f"{entry.item.code} edited"
+                if remarks:
+                    summary = f"{summary} ({remarks})"
+                StockHistory.objects.create(
+                    item=entry.item,
+                    from_process=old_process,
+                    to_process=new_process,
+                    quantity=new_qty,
+                    price=new_price,
+                    movement_type='adjustment',
+                    from_assignee=old_assignee,
+                    to_assignee=new_assignee,
+                    item_code_snapshot=entry.item.code,
+                    item_name_snapshot=entry.item.name,
+                    unit_snapshot=entry.item.unit,
+                    from_process_name=old_process.name,
+                    to_process_name=new_process.name,
+                    from_assignee_name=old_assignee.name if old_assignee else '',
+                    to_assignee_name=new_assignee.name if new_assignee else '',
+                    performed_by=user,
+                    remarks=summary,
+                )
+                messages.success(request, f'Updated {entry.item.code} ({new_process.name}).')
+            else:
+                messages.info(request, 'No changes were made.')
+
+        if next_page == 'completed':
+            return redirect('sgierp:completed_stock')
+        return redirect('sgierp:inventory')
+
+    return render(request, 'sgierp/inventory/entry_edit.html', {
+        'entry': entry,
+        'processes': processes,
+        'assignees': assignees,
+        'next_page': next_page,
+        'page_title': f'Edit Stock — {entry.item.code}',
+    })
+
+
 @require_POST
 @sgi_delete_passcode_required
 def inventory_entry_delete(request, entry_id):
@@ -879,6 +1045,7 @@ def inventory_entry_delete(request, entry_id):
     entry = get_object_or_404(ItemProcess, id=entry_id)
     item = entry.item
     process = entry.process
+    next_page = (request.POST.get('next') or request.GET.get('next') or 'inventory').strip()
 
     # Delete history records tied to this item+process combination
     history_qs = StockHistory.objects.filter(
@@ -894,6 +1061,8 @@ def inventory_entry_delete(request, entry_id):
         messages.success(request, f'Inventory entry deleted along with {history_count} related history record(s).')
     else:
         messages.success(request, 'Inventory entry deleted successfully.')
+    if next_page == 'completed':
+        return redirect('sgierp:completed_stock')
     return redirect('sgierp:inventory')
 
 
@@ -1446,7 +1615,11 @@ def completed_stock(request):
         if not current_assigned or (entry_assigned_time and entry_assigned_time > current_assigned):
             items_map[key]['assigned_at'] = entry_assigned_time
 
-    all_completed_items = sorted(items_map.values(), key=lambda x: x['item'].code)
+    all_completed_items = sorted(
+        items_map.values(),
+        key=lambda x: (x['assigned_at'] is not None, x['assigned_at']),
+        reverse=True,
+    )
     total_items = len(all_completed_items)
     total_qty = sum(entry['total'] for entry in all_completed_items)
     total_price = sum(entry['price'] for entry in all_completed_items)

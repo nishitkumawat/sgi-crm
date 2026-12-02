@@ -134,6 +134,9 @@
                 <a href="{% url 'sgierp:stock_move' %}?item={{ entry.item.id }}" class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm" title="Move Stock">
                   <i class="bi bi-arrow-right-circle"></i>
                 </a>
+                <a href="{% url 'sgierp:inventory_entry_edit' entry.id %}" class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm" title="Edit Entry" aria-label="Edit inventory entry">
+                  <i class="bi bi-pencil"></i>
+                </a>
                 {% if entry.assigned_to and entry.assigned_to.phone %}
                 <a href="#"
                    class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm wa-remind-btn"
