@@ -141,7 +141,7 @@
 </style>
 
 <div style="max-width:900px;">
-<form method="POST" action="{% url 'sgierp:add_stock' %}">
+<form id="stock_form" method="POST" action="{% url 'sgierp:add_stock' %}">
 {% csrf_token %}
 
 <div class="sgi-card">
@@ -163,13 +163,13 @@
           <input type="text" class="sgi-input" id="item_search" 
             placeholder="Search item code or name..." autocomplete="off">
         </div>
-        <input type="hidden" id="item_id" name="item_ids[]" required>
+        <input type="hidden" id="item_id" name="item_ids[]" value="{% if form_data %}{{ form_data.item_ids.0 }}{% endif %}" required>
         <div class="autocomplete-suggestions" id="item_suggestions"></div>
       </div>
     </div>
     <div class="sgi-form-group" style="margin:0;">
       <label class="sgi-label" for="quantity"><i class="bi bi-123"></i> Quantity <span class="required">*</span></label>
-      <div class="sgi-input-group"><span class="sgi-input-icon"><i class="bi bi-hash"></i></span><input type="number" class="sgi-input" id="quantity" name="quantities[]" min="0.01" step="0.01" required placeholder="Units to add" oninput="updateQuantityDisplay()"></div>
+      <div class="sgi-input-group"><span class="sgi-input-icon"><i class="bi bi-hash"></i></span><input type="number" class="sgi-input" id="quantity" name="quantities[]" value="{% if form_data %}{{ form_data.quantities.0 }}{% endif %}" min="0.01" step="0.01" required placeholder="Units to add" oninput="updateQuantityDisplay()"></div>
     </div>
     <button type="button" class="btn-sgi btn-sgi-primary btn-sgi-icon" data-add-stock-line aria-label="Add another item"><i class="bi bi-plus-lg"></i></button>
     </div>
@@ -192,7 +192,7 @@
           <input type="text" class="sgi-input" id="process_search" 
             placeholder="Search process..." autocomplete="off">
         </div>
-        <input type="hidden" id="process_id" name="process_id" required>
+        <input type="hidden" id="process_id" name="process_id" value="{% if form_data %}{{ form_data.process_id }}{% endif %}" required>
         <div class="autocomplete-suggestions" id="process_suggestions"></div>
       </div>
     </div>
@@ -207,7 +207,7 @@
           <input type="text" class="sgi-input" id="assignee_search" 
             placeholder="Search assignee or leave empty..." autocomplete="off">
         </div>
-        <input type="hidden" id="assigned_id" name="assigned_id">
+        <input type="hidden" id="assigned_id" name="assigned_id" value="{% if form_data %}{{ form_data.assigned_id }}{% endif %}">
         <div class="autocomplete-suggestions" id="assignee_suggestions"></div>
       </div>
       <small style="color:var(--sgi-text-muted);font-size:12px;display:none;" id="assignee_hint">
@@ -354,10 +354,9 @@ function showItemSuggestions(filterValue = '') {
 }
 
 itemSearch.addEventListener('input', function() {
-  if (!this.value.trim()) {
-    itemIdInput.value = '';
-    updateItemDisplay();
-  }
+  itemIdInput.value = '';
+  updateItemDisplay();
+  fillAddStockQuantities();
   showItemSuggestions(this.value);
 });
 
@@ -534,12 +533,23 @@ function fillAddStockQuantities() {
   document.querySelectorAll('#stock_item_rows [data-stock-line]').forEach(row => {
     const itemId = row.querySelector('[name="item_ids[]"]').value;
     const quantity = row.querySelector('[name="quantities[]"]');
-    if (!itemId || !process) { quantity.value = ''; return; }
+    if (quantity.dataset.userEdited === 'true' || !itemId || !process) return;
     const currentEntry = (itemStockMap[itemId] || []).find(entry => entry.process === process.name);
-    quantity.value = currentEntry ? currentEntry.qty : '';
+    if (currentEntry) {
+      quantity.value = currentEntry.qty;
+      quantity.dataset.autoFilled = 'true';
+    }
   });
   updateQuantityDisplay();
 }
+
+document.getElementById('stock_item_rows').addEventListener('input', function(event) {
+  if (event.target.matches('[name="quantities[]"]')) {
+    if (event.target.value) event.target.dataset.userEdited = 'true';
+    else delete event.target.dataset.userEdited;
+    if (event.target.id === 'quantity') updateQuantityDisplay();
+  }
+});
 
 function addStockLine() {
   const template = document.getElementById('stock_item_template');
@@ -564,7 +574,7 @@ function addStockLine() {
     });
     suggestions.classList.toggle('show', suggestions.children.length > 0);
   }
-  search.addEventListener('input', () => { if (!search.value.trim()) idInput.value = ''; show(search.value); });
+  search.addEventListener('input', () => { idInput.value = ''; fillAddStockQuantities(); show(search.value); });
   search.addEventListener('focus', () => show(search.value));
 }
 
@@ -597,5 +607,46 @@ function updateAssigneeDisplay() {
   }
 })();
 {% endif %}
+
+{% if form_data and form_data.item_ids %}
+(function() {
+  const restoredRows = [
+    {% for row in form_data.rows %}{ itemId: '{{ row.item_id|escapejs }}', quantity: '{{ row.quantity|escapejs }}' },{% endfor %}
+  ];
+  restoredRows.forEach((saved, index) => {
+    if (index > 0) addStockLine();
+    const row = document.querySelectorAll('#stock_item_rows [data-stock-line]')[index];
+    const search = row.querySelector('#item_search, .item-search');
+    const idInput = row.querySelector('[name="item_ids[]"]');
+    const quantity = row.querySelector('[name="quantities[]"]');
+    const item = itemsData.find(candidate => candidate.id == saved.itemId);
+    if (item) search.value = `${item.code} — ${item.name}`;
+    idInput.value = saved.itemId;
+    quantity.value = saved.quantity;
+    if (quantity.value) quantity.dataset.userEdited = 'true';
+  });
+  updateItemDisplay();
+  updateQuantityDisplay();
+})();
+{% endif %}
+{% if form_data and form_data.process_id %}
+(function() {
+  const process = processesData.find(p => p.id == '{{ form_data.process_id|escapejs }}');
+  if (process) processSearch.value = process.name;
+})();
+{% endif %}
+{% if form_data and form_data.assigned_id %}
+(function() {
+  const assignee = assigneesData.find(a => a.id == '{{ form_data.assigned_id|escapejs }}');
+  if (assignee) assigneeSearch.value = assignee.department ? `${assignee.name} (${assignee.department})` : assignee.name;
+})();
+{% endif %}
+
+document.getElementById('stock_form').addEventListener('keydown', function(event) {
+  if (event.key === 'Enter' && event.target.tagName !== 'TEXTAREA' && !event.target.closest('button')) {
+    event.preventDefault();
+    this.requestSubmit();
+  }
+});
 </script>
 {% endblock %}

@@ -195,9 +195,6 @@ def move_stock(item_id, source_process_id, destination_process_id, quantity, ass
     # Validations
     if quantity <= 0:
         raise ValidationError("Quantity must be greater than zero.")
-    if source_process_id == destination_process_id:
-        raise ValidationError("Source and destination processes cannot be the same.")
-
     if is_terminal_destination:
         assigned_to = None
 
@@ -207,6 +204,9 @@ def move_stock(item_id, source_process_id, destination_process_id, quantity, ass
         process=source_process,
         defaults={'quantity': 0}
     )
+
+    if source_process_id == destination_process_id and source_entry.assigned_to_id == (assigned_to.id if assigned_to else None):
+        raise ValidationError("The source and destination process and assignee are the same.")
 
     if source_entry.quantity < quantity:
         raise ValidationError(
@@ -233,6 +233,11 @@ def move_stock(item_id, source_process_id, destination_process_id, quantity, ass
     if is_terminal_destination:
         dest_entry.assigned_to = None
         dest_entry.assigned_at = None
+    elif source_process_id == destination_process_id:
+        # A same-process move represents reassignment, so an empty destination
+        # assignee must clear the existing assignee on this same entry.
+        dest_entry.assigned_to = assigned_to
+        dest_entry.assigned_at = timezone.now() if assigned_to else None
     elif assigned_to:
         dest_entry.assigned_to = assigned_to
         dest_entry.assigned_at = timezone.now()

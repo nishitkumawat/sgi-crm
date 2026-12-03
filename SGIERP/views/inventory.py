@@ -729,6 +729,17 @@ def add_stock(request):
         assigned_id = request.POST.get('assigned_id')
         price_raw = request.POST.get('price', '').strip()
         remarks = request.POST.get('remarks', '')
+        form_data = {
+            'item_ids': item_ids,
+            'quantities': quantities,
+            'rows': [
+                {'item_id': row_item, 'quantity': row_quantity}
+                for row_item, row_quantity in zip(item_ids, quantities)
+            ],
+            'process_id': process_id or '',
+            'assigned_id': assigned_id or '',
+            'remarks': remarks,
+        }
 
         if not item_ids or not process_id or len(item_ids) != len(quantities) or any(not item_id for item_id in item_ids) or any(not quantity for quantity in quantities):
             messages.error(request, 'Select an item and quantity for each row, and choose a process.')
@@ -772,6 +783,7 @@ def add_stock(request):
         'selected_item': selected_item,
         'completed_process': completed,
         'item_stock_map_json': item_stock_map_json,
+        'form_data': form_data if request.method == 'POST' else None,
         'page_title': 'Add Stock',
     }
     return render(request, 'sgierp/inventory/add_stock.html', context)
@@ -1313,6 +1325,20 @@ def stock_move_view(request):
         target_item_id = request.POST.get('target_item_id', '').strip()
         target_quantity = request.POST.get('target_quantity', '').strip()
         price_raw = request.POST.get('price', '').strip()
+        form_data = {
+            'item_id': item_id,
+            'quantity': quantity,
+            'source_process_id': source_process_id or '',
+            'source_assignee_id': source_assignee_ids[0] if source_assignee_ids else '',
+            'to_process_id': to_process_id or '',
+            'to_assigned': to_assigned_id,
+            'rows': [
+                {'item_id': row_item, 'quantity': row_quantity,
+                 'source_process_id': source_process_ids[index] if index < len(source_process_ids) else source_process_id or '',
+                 'source_assignee_id': source_assignee_ids[index] if index < len(source_assignee_ids) else ''}
+                for index, (row_item, row_quantity) in enumerate(zip(item_ids, quantities))
+            ],
+        }
 
         errors = []
         if not item_ids or any(not value for value in item_ids):
@@ -1360,6 +1386,7 @@ def stock_move_view(request):
                 'selected_item': selected_item,
                 'selected_source_process': selected_source_process,
                 'selected_stock_entry': selected_stock_entry,
+                'form_data': form_data,
                 'page_title': 'Stock Movement',
             })
 
@@ -1377,6 +1404,7 @@ def stock_move_view(request):
                 'selected_item': selected_item,
                 'selected_source_process': selected_source_process,
                 'selected_stock_entry': selected_stock_entry,
+                'form_data': form_data,
                 'page_title': 'Stock Movement',
             })
 
@@ -1391,6 +1419,7 @@ def stock_move_view(request):
                 'selected_item': selected_item,
                 'selected_source_process': selected_source_process,
                 'selected_stock_entry': selected_stock_entry,
+                'form_data': form_data,
                 'page_title': 'Stock Movement',
             })
 
@@ -1459,6 +1488,7 @@ def stock_move_view(request):
         'selected_item': selected_item,
         'selected_source_process': selected_source_process,
         'selected_stock_entry': selected_stock_entry,
+        'form_data': form_data if request.method == 'POST' else None,
         'completed_process': completed,
         'page_title': 'Stock Movement',
     })
