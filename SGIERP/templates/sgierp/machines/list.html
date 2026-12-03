@@ -7,6 +7,40 @@
 {% endblock %}
 
 {% block content %}
+<style>
+  .machine-list-primary-actions { display:flex;gap:8px;align-items:center;flex-wrap:wrap;border:0;padding:0;margin:0; }
+  .machine-list-primary-actions .btn-sgi { white-space:nowrap; }
+  .sgi-card-header .sgi-card-actions-row .export-menu > summary,
+  .sgi-card-header .machine-list-primary-actions > .btn-sgi {
+    height:38px;box-sizing:border-box;font-family:inherit;font-size:13px;line-height:1;
+  }
+  .duplicate-product-dialog {
+    width:min(460px,calc(100vw - 32px));max-width:none;max-height:calc(100vh - 32px);
+    margin:auto;padding:0;border:0;border-radius:var(--sgi-radius,8px);
+    background:transparent;color:var(--sgi-text);overflow:visible;
+  }
+  .duplicate-product-dialog::backdrop { background:rgba(15,23,42,.48); }
+  .duplicate-product-dialog .sgi-card { margin:0;box-shadow:0 12px 36px rgba(0,0,0,.2); }
+  .duplicate-product-dialog .autocomplete-wrapper { position:relative; }
+  .duplicate-product-dialog .autocomplete-suggestions {
+    position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:2;display:none;
+    max-height:min(280px,40vh);overflow-y:auto;background:var(--sgi-surface,#fff);
+    border:1px solid var(--sgi-border);border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.15);
+  }
+  .duplicate-product-dialog .autocomplete-suggestions.show { display:block; }
+  .duplicate-product-dialog .suggestion-item { padding:10px 12px;cursor:pointer;border-bottom:1px solid var(--sgi-border); }
+  .duplicate-product-dialog .suggestion-item:last-child { border-bottom:0; }
+  .duplicate-product-dialog .suggestion-item:hover { background:var(--sgi-bg); }
+  .duplicate-product-dialog .suggestion-item .name { color:var(--sgi-text);font-size:13px; }
+  .duplicate-product-dialog .sgi-card-title { display:flex; }
+  @media (max-width:768px) {
+    .sgi-card-header .machine-list-primary-actions { width:100%;padding-top:0;margin-top:0; }
+    .machine-list-primary-actions .btn-sgi { flex:1 1 0;min-width:0;justify-content:center;padding-left:10px;padding-right:10px; }
+    .duplicate-product-dialog .sgi-card-header { flex-direction:row;align-items:center; }
+    .duplicate-product-dialog .sgi-card-header .sgi-card-title { display:flex!important; }
+    .duplicate-product-dialog .sgi-card-header .btn-sgi { flex:0 0 auto; }
+  }
+</style>
 <div class="sgi-content-scrollable">
 <div class="sgi-card">
   <div class="sgi-card-header">
@@ -18,7 +52,10 @@
       <div class="sgi-card-actions-row">
         {% include 'sgierp/components/export_menu.html' with table_id='machineTable' filename='machines' title='Products' %}
       </div>
-      <div class="sgi-card-actions-primary">
+      <div class="sgi-card-actions-primary machine-list-primary-actions">
+        <button type="button" class="btn-sgi btn-sgi-outline" onclick="openDuplicateProductPicker()">
+          <i class="bi bi-copy"></i> Duplicate Product
+        </button>
         <a href="{% url 'sgierp:machine_create' %}" class="btn-sgi btn-sgi-primary">
           <i class="bi bi-plus-lg"></i> Add Product
         </a>
@@ -131,6 +168,89 @@
   {% endif %}
 </div>
 </div>
+
+<dialog id="duplicateProductPicker" class="duplicate-product-dialog" aria-labelledby="duplicateProductTitle">
+  <div class="sgi-card">
+    <div class="sgi-card-header">
+      <div class="sgi-card-title" id="duplicateProductTitle"><div class="card-icon"><i class="bi bi-copy"></i></div> Duplicate Product BOM</div>
+      <button type="button" class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm" aria-label="Close" onclick="closeDuplicateProductPicker()"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="sgi-card-body">
+      <label class="sgi-label" for="duplicateProductSearch">Search product to copy its BOM</label>
+      <div class="autocomplete-wrapper machine-duplicate-picker" style="margin:8px 0 16px;">
+        <div class="sgi-input-group">
+          <span class="sgi-input-icon"><i class="bi bi-search"></i></span>
+          <input type="text" class="sgi-input" id="duplicateProductSearch" placeholder="Search by product code or name..." autocomplete="off">
+        </div>
+        <input type="hidden" id="duplicateProductId">
+        <div class="autocomplete-suggestions" id="duplicateProductSuggestions"></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="btn-sgi btn-sgi-outline" onclick="closeDuplicateProductPicker()">Cancel</button>
+        <button type="button" class="btn-sgi btn-sgi-primary" onclick="duplicateProductWithBom()"><i class="bi bi-arrow-right"></i> Continue</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+<script>
+function openDuplicateProductPicker() {
+  const picker = document.getElementById('duplicateProductPicker');
+  picker.showModal();
+}
+function closeDuplicateProductPicker() {
+  document.getElementById('duplicateProductPicker').close();
+}
+function duplicateProductWithBom() {
+  const productId = document.getElementById('duplicateProductId').value;
+  if (!productId) {
+    document.getElementById('duplicateProductSearch').focus();
+    return;
+  }
+  window.location.href = `{% url 'sgierp:machine_create' %}?duplicate=${encodeURIComponent(productId)}`;
+}
+const duplicateProducts = [
+  {% for machine in duplicate_machines %}
+  { id: {{ machine.id }}, code: "{{ machine.code|escapejs }}", name: "{{ machine.name|escapejs }}" }{% if not forloop.last %},{% endif %}
+  {% endfor %}
+];
+const duplicateProductSearch = document.getElementById('duplicateProductSearch');
+const duplicateProductSuggestions = document.getElementById('duplicateProductSuggestions');
+const duplicateProductId = document.getElementById('duplicateProductId');
+function showDuplicateProductSuggestions(query = '') {
+  const normalizedQuery = query.trim().toLowerCase();
+  duplicateProductSuggestions.innerHTML = '';
+  const matches = duplicateProducts.filter(product =>
+    `${product.code} ${product.name}`.toLowerCase().includes(normalizedQuery)
+  ).slice(0, 30);
+  matches.forEach(product => {
+    const option = document.createElement('div');
+    option.className = 'suggestion-item';
+    const label = document.createElement('div');
+    label.className = 'name';
+    const code = document.createElement('strong');
+    code.textContent = product.code;
+    label.append(code, document.createTextNode(` — ${product.name}`));
+    option.appendChild(label);
+    option.addEventListener('click', function() {
+      duplicateProductSearch.value = `${product.code} — ${product.name}`;
+      duplicateProductId.value = product.id;
+      duplicateProductSuggestions.classList.remove('show');
+    });
+    duplicateProductSuggestions.appendChild(option);
+  });
+  duplicateProductSuggestions.classList.toggle('show', matches.length > 0);
+}
+duplicateProductSearch.addEventListener('input', function() {
+  duplicateProductId.value = '';
+  showDuplicateProductSuggestions(this.value);
+});
+duplicateProductSearch.addEventListener('click', function() {
+  showDuplicateProductSuggestions(this.value);
+});
+document.getElementById('duplicateProductPicker').addEventListener('click', function(event) {
+  if (event.target === this) closeDuplicateProductPicker();
+});
+</script>
 {% endblock %}
 
 

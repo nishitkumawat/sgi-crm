@@ -723,40 +723,34 @@ def add_stock(request):
         })
 
     if request.method == 'POST':
-        item_id = request.POST.get('item_id')
+        item_ids = request.POST.getlist('item_ids[]') or ([request.POST.get('item_id')] if request.POST.get('item_id') else [])
         process_id = request.POST.get('process_id')
-        quantity = request.POST.get('quantity')
+        quantities = request.POST.getlist('quantities[]') or ([request.POST.get('quantity')] if request.POST.get('quantity') else [])
         assigned_id = request.POST.get('assigned_id')
         price_raw = request.POST.get('price', '').strip()
         remarks = request.POST.get('remarks', '')
 
-        if not item_id or not process_id or not quantity:
-            messages.error(request, 'Item, Process, and Quantity are required.')
+        if not item_ids or not process_id or len(item_ids) != len(quantities) or any(not item_id for item_id in item_ids) or any(not quantity for quantity in quantities):
+            messages.error(request, 'Select an item and quantity for each row, and choose a process.')
         else:
             try:
-                qty   = float(quantity)
                 price = float(price_raw) if price_raw else 0
-                if qty <= 0 or price < 0:
-                    messages.error(request, 'Quantity must be greater than zero.')
-                else:
-                    # Batch fetch item + process in parallel (two queries, not three sequential)
-                    from django.db import connection
-                    item    = Item.objects.only('id', 'code', 'name', 'unit').get(id=int(item_id))
-                    process = Process.objects.get(id=int(process_id))
-                    assignee = Assignee.objects.filter(id=int(assigned_id)).first() if assigned_id else None
-                    add_initial_stock(
-                        item=item,
-                        process=process,
-                        quantity=qty,
-                        assigned_to=assignee,
-                        remarks=remarks,
-                        performed_by=user,
-                        moved_at=timezone.now(),
-                        price=price,
-                    )
-                    messages.success(request, f'Stock added successfully: {qty} {item.unit} of {item.code} in {process.name}.')
-                    return redirect('sgierp:inventory')
-            except (ValueError, Item.DoesNotExist, Process.DoesNotExist) as e:
+                quantities_decimal = [Decimal(value) for value in quantities]
+                if any(qty <= 0 for qty in quantities_decimal) or price < 0:
+                    raise ValueError('Quantity must be greater than zero.')
+                item_map = {item.id: item for item in Item.objects.filter(id__in=item_ids)}
+                process = Process.objects.get(id=int(process_id))
+                assignee = Assignee.objects.filter(id=int(assigned_id)).first() if assigned_id else None
+                if len(item_map) != len(set(map(int, item_ids))):
+                    raise ValueError('One or more selected items are invalid.')
+                with transaction.atomic():
+                    for item_id_value, qty in zip(item_ids, quantities_decimal):
+                        item = item_map[int(item_id_value)]
+                        add_initial_stock(item=item, process=process, quantity=qty, assigned_to=assignee,
+                            remarks=remarks, performed_by=user, moved_at=timezone.now(), price=price)
+                messages.success(request, f'Added stock for {len(item_ids)} item(s) in {process.name}.')
+                return redirect('sgierp:inventory')
+            except (ValueError, InvalidOperation, Item.DoesNotExist, Process.DoesNotExist) as e:
                 messages.error(request, f'Error: {str(e)}')
 
     # Get selected item from query params
@@ -1251,6 +1245,7 @@ def stock_move_view(request):
     # Get selected item and process from query params
     item_id = request.GET.get('item')
     process_id = request.GET.get('process')
+    entry_id = request.GET.get('entry')
 
     if item_id:
         try:
@@ -1263,6 +1258,16 @@ def stock_move_view(request):
                 selected_stock_entry = stock_entry
                 selected_source_process = stock_entry.process
         except (ValueError, Item.DoesNotExist):
+            pass
+
+    if entry_id:
+        try:
+            selected_stock_entry = ItemProcess.objects.select_related('item', 'process', 'assigned_to').get(
+                id=int(entry_id), quantity__gt=0
+            )
+            selected_item = selected_stock_entry.item
+            selected_source_process = selected_stock_entry.process
+        except (ValueError, ItemProcess.DoesNotExist):
             pass
 
     if process_id:
@@ -1294,10 +1299,14 @@ def stock_move_view(request):
     ]
 
     if request.method == 'POST':
-        item_id = request.POST.get('item_id')
+        item_ids = request.POST.getlist('item_ids[]') or ([request.POST.get('item_id')] if request.POST.get('item_id') else [])
+        quantities = request.POST.getlist('quantities[]') or ([request.POST.get('quantity')] if request.POST.get('quantity') else [])
+        source_process_ids = request.POST.getlist('source_process_ids[]')
+        source_assignee_ids = request.POST.getlist('source_assignee_ids[]')
+        item_id = item_ids[0] if item_ids else ''
         source_process_id = request.POST.get('source_process_id')  # Hidden field from item selection
         to_process_id = request.POST.get('to_process_id')
-        quantity = request.POST.get('quantity', '').strip()
+        quantity = quantities[0].strip() if quantities else ''
         to_assigned_id = request.POST.get('to_assigned', '').strip()
         notes = request.POST.get('notes', '').strip()
         change_unit = request.POST.get('change_unit') == 'on'
@@ -1306,14 +1315,34 @@ def stock_move_view(request):
         price_raw = request.POST.get('price', '').strip()
 
         errors = []
-        if not item_id:
-            errors.append('Item is required.')
+        if not item_ids or any(not value for value in item_ids):
+            errors.append('Select an item for each row.')
         if not source_process_id:
             errors.append('Source process is required.')
-        if not quantity:
-            errors.append('Quantity is required.')
+        if len(item_ids) != len(quantities) or any(not value.strip() for value in quantities):
+            errors.append('Enter a quantity for each item.')
         if not to_process_id:
             errors.append('Destination process is required.')
+        if len(item_ids) > 1 and change_unit:
+            errors.append('Unit conversion can only be done for one item at a time.')
+        if len(item_ids) > 1:
+            if len(source_process_ids) != len(item_ids) or any(str(value) != str(source_process_id) for value in source_process_ids):
+                errors.append('All items must have the same source process.')
+            if len(source_assignee_ids) != len(item_ids) or any(str(value or '') != str(source_assignee_ids[0] or '') for value in source_assignee_ids):
+                errors.append('All items must have the same source assignee as the first item.')
+            try:
+                source_entries = {
+                    entry.item_id: entry for entry in ItemProcess.objects.filter(
+                        item_id__in=item_ids, process_id=source_process_id, quantity__gt=0
+                    ).select_related('assigned_to')
+                }
+                first_source = source_entries.get(int(item_ids[0]))
+                if not first_source or any(int(value) not in source_entries for value in item_ids):
+                    errors.append('Each item must have stock in the selected source process.')
+                elif any(source_entries[int(value)].assigned_to_id != first_source.assigned_to_id for value in item_ids):
+                    errors.append('Each item must have the same source assignee as the first item.')
+            except (ValueError, TypeError):
+                errors.append('One or more item selections are invalid.')
         
         if change_unit:
             if not target_item_id:
@@ -1403,17 +1432,19 @@ def stock_move_view(request):
             else:
                 # Normal move mode
                 to_assigned = Assignee.objects.filter(id=int(to_assigned_id)).first() if to_assigned_id else None
-                move_stock(
-                    item_id=int(item_id),
-                    source_process_id=int(source_process_id),
-                    destination_process_id=int(to_process_id),
-                    quantity=qty,
-                    assigned_to=to_assigned,
-                    remarks=notes,
-                    performed_by=user,
-                    price=price,
-                )
-                messages.success(request, f'Stock moved successfully.')
+                with transaction.atomic():
+                    for move_item_id, move_quantity in zip(item_ids, quantities):
+                        move_stock(
+                            item_id=int(move_item_id),
+                            source_process_id=int(source_process_id),
+                            destination_process_id=int(to_process_id),
+                            quantity=float(move_quantity),
+                            assigned_to=to_assigned,
+                            remarks=notes,
+                            performed_by=user,
+                            price=price,
+                        )
+                messages.success(request, f'Stock moved successfully for {len(item_ids)} item(s).')
             
             return redirect('sgierp:inventory')
         except (ValueError, Item.DoesNotExist, Process.DoesNotExist, ValidationError) as e:
@@ -1514,7 +1545,7 @@ def assignee_wise_stock(request):
     })
 
 
-def _render_entity_history(request, history_qs, entity_name, entity_type):
+def _render_entity_history(request, history_qs, entity_name, entity_type, entity_phone=None):
     search = request.GET.get('q', '').strip()
     filters = {key: request.GET.get(key, '') for key in ('date_from', 'date_to', 'from_process', 'to_process', 'from_assignee', 'to_assignee')}
     for key, lookup in [('date_from', 'created_at__date__gte'), ('date_to', 'created_at__date__lte'), ('from_process', 'from_process_id'), ('to_process', 'to_process_id'), ('from_assignee', 'from_assignee_id'), ('to_assignee', 'to_assignee_id')]:
@@ -1550,6 +1581,7 @@ def _render_entity_history(request, history_qs, entity_name, entity_type):
         'history': history,
         'entity_name': entity_name,
         'entity_type': entity_type,
+        'entity_phone': entity_phone,
         'search': search,
         'history_filters': filters,
         'history_totals': history_totals,
@@ -1583,7 +1615,7 @@ def assignee_history(request, assignee_id):
         Q(from_assignee=assignee) | Q(to_assignee=assignee) |
         Q(from_assignee_name__iexact=assignee.name) | Q(to_assignee_name__iexact=assignee.name)
     )
-    return _render_entity_history(request, history_qs, assignee.name, 'Assignee')
+    return _render_entity_history(request, history_qs, assignee.name, 'Assignee', assignee.phone)
 
 
 @sgi_login_required

@@ -56,22 +56,25 @@
               <table class="sgi-table">
                 <thead>
                   <tr>
+                    <th style="width:36px;"></th>
                     <th>Item Code</th>
                     <th>Item Name</th>
                     <th>Quantity</th>
-                    <th>Price</th>
+                    {# <th>Price</th> #}
                     <th>Unit</th>
                     <th>Process</th>
                     <th>Assigned At</th>
+                    <th style="width:90px;"></th>
                   </tr>
                 </thead>
                 <tbody>
                   {% for entry in a_data.entries %}
                   <tr>
-                    <td>{{ entry.item.code }}</td>
-                    <td>{{ entry.item.name }}</td>
+                    <td><a href="{% url 'sgierp:item_detail' entry.item.id %}" title="View item details" style="color:inherit;text-decoration:none;">{% if entry.item.image %}<img src="{{ entry.item.image.url }}" class="item-image-thumb" alt="{{ entry.item.name }}">{% else %}<div class="item-image-placeholder"><i class="bi bi-box"></i></div>{% endif %}</a></td>
+                    <td><a href="{% url 'sgierp:item_detail' entry.item.id %}" class="fw-600" style="color:var(--sgi-primary);text-decoration:none;">{{ entry.item.code }}</a></td>
+                    <td><a href="{% url 'sgierp:item_detail' entry.item.id %}" class="fw-600" style="color:inherit;text-decoration:none;">{{ entry.item.name }}</a></td>
                     <td>{{ entry.quantity|floatformat:2 }}</td>
-                    <td>{{ entry.price|floatformat:2 }}</td>
+                    {# <td>{{ entry.price|floatformat:2 }}</td> #}
                     <td>{{ entry.item.unit }}</td>
                     <td>{{ entry.process.name }}</td>
                     <td>
@@ -86,9 +89,10 @@
                       {% endif %}
                       {% endwith %}
                     </td>
+                    <td><a href="{% url 'sgierp:stock_move' %}?entry={{ entry.id }}" class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm" title="Move Stock"><i class="bi bi-arrow-right-circle"></i></a></td>
                   </tr>
                   {% endfor %}
-                  <tr><th colspan="2">Total</th><th>{{ a_data.total|floatformat:2 }}</th><th>{{ a_data.price_total|floatformat:2 }}</th><th colspan="3"></th></tr>
+                  <tr><th colspan="3">Total</th><th>{{ a_data.total|floatformat:2 }}</th>{# <th>{{ a_data.price_total|floatformat:2 }}</th> #}<th colspan="4"></th></tr>
                 </tbody>
               </table>
               </div>
@@ -115,22 +119,25 @@
             <table class="sgi-table">
               <thead>
                 <tr>
+                  <th style="width:36px;"></th>
                   <th>Item Code</th>
                   <th>Item Name</th>
                   <th>Quantity</th>
-                  <th>Price</th>
+                  {# <th>Price</th> #}
                   <th>Unit</th>
                   <th>Process</th>
                   <th>Assigned At</th>
+                  <th style="width:90px;"></th>
                 </tr>
               </thead>
               <tbody>
                 {% for entry in a_data.entries %}
                 <tr>
-                  <td>{{ entry.item.code }}</td>
-                  <td>{{ entry.item.name }}</td>
+                  <td><a href="{% url 'sgierp:item_detail' entry.item.id %}" title="View item details" style="color:inherit;text-decoration:none;">{% if entry.item.image %}<img src="{{ entry.item.image.url }}" class="item-image-thumb" alt="{{ entry.item.name }}">{% else %}<div class="item-image-placeholder"><i class="bi bi-box"></i></div>{% endif %}</a></td>
+                  <td><a href="{% url 'sgierp:item_detail' entry.item.id %}" class="fw-600" style="color:var(--sgi-primary);text-decoration:none;">{{ entry.item.code }}</a></td>
+                  <td><a href="{% url 'sgierp:item_detail' entry.item.id %}" class="fw-600" style="color:inherit;text-decoration:none;">{{ entry.item.name }}</a></td>
                   <td>{{ entry.quantity|floatformat:2 }}</td>
-                  <td>{{ entry.price|floatformat:2 }}</td>
+                  {# <td>{{ entry.price|floatformat:2 }}</td> #}
                   <td>{{ entry.item.unit }}</td>
                   <td>{{ entry.process.name }}</td>
                   <td>
@@ -145,9 +152,10 @@
                     {% endif %}
                     {% endwith %}
                   </td>
+                  <td><a href="{% url 'sgierp:stock_move' %}?entry={{ entry.id }}" class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm" title="Move Stock"><i class="bi bi-arrow-right-circle"></i></a></td>
                 </tr>
                 {% endfor %}
-                <tr><th colspan="2">Total</th><th>{{ a_data.total|floatformat:2 }}</th><th>{{ a_data.price_total|floatformat:2 }}</th><th colspan="3"></th></tr>
+                <tr><th colspan="3">Total</th><th>{{ a_data.total|floatformat:2 }}</th>{# <th>{{ a_data.price_total|floatformat:2 }}</th> #}<th colspan="4"></th></tr>
               </tbody>
             </table>
             </div>

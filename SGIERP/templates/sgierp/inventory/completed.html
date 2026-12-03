@@ -86,14 +86,16 @@
             {% for entry in completed_items %}
             <tr>
               <td>
+                <a href="{% url 'sgierp:item_detail' entry.item.id %}" title="View item details" style="color:inherit;text-decoration:none;">
                 {% if entry.item.image %}
                 <img src="{{ entry.item.image.url }}" class="item-image-thumb" alt="{{ entry.item.name }}">
                 {% else %}
                 <div class="item-image-placeholder"><i class="bi bi-box"></i></div>
                 {% endif %}
+                </a>
               </td>
               <td><a href="{% url 'sgierp:item_detail' entry.item.id %}" style="color:var(--sgi-primary);font-weight:600;">{{ entry.item.code }}</a></td>
-              <td>{{ entry.item.name }}</td>
+              <td><a href="{% url 'sgierp:item_detail' entry.item.id %}" style="color:inherit;text-decoration:none;">{{ entry.item.name }}</a></td>
               <td><span class="sgi-badge sgi-badge-green">{{ completed_process.name }}</span></td>
               <td><strong>{{ entry.total|floatformat:2 }}</strong> <span style="color:var(--sgi-text-muted);">{{ entry.item.unit }}</span></td>
               <td>{{ entry.price|floatformat:2 }}</td>

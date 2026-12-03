@@ -101,6 +101,7 @@ def machine_list(request):
 
     context = {
         'machines': machines,
+        'duplicate_machines': Machine.objects.only('id', 'code', 'name').order_by('code'),
         'dispatch_counts': dispatch_counts,
         'bom_counts': bom_counts,
         'bom_count_total': sum(bom_counts.values()),
@@ -125,9 +126,24 @@ def machine_create(request):
     if request.method == 'POST':
         return _save_machine(request, None)
 
+    duplicate_id = request.GET.get('duplicate', '').strip()
+    duplicate_source = Machine.objects.filter(id=duplicate_id).first() if duplicate_id.isdigit() else None
+    bom_items = []
+    if duplicate_source:
+        bom_items = [
+            {'item_id': b.item_id, 'item_code': b.item.code,
+             'item_name': b.item.name,
+             'item_image': b.item.image.url if b.item.image else '',
+             'quantity': float(b.quantity_required)}
+            for b in sorted(
+                duplicate_source.bom_items.select_related('item').all(),
+                key=lambda entry: _natural_code_key(entry.item.code),
+            )
+        ]
+
     return render(request, 'sgierp/machines/form.html', {
         'machine': None, 'items': items, 'form_data': {},
-        'page_title': 'Create Machine', 'bom_json': '[]',
+        'page_title': 'Create Machine', 'bom_json': json.dumps(bom_items),
         'default_per_page': _get_default_per_page(request),
     })
 

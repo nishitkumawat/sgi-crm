@@ -95,14 +95,16 @@
           <tr>
             <!-- <td><span style="font-size:11px;color:var(--sgi-text-muted);font-family:monospace;">#{{ entry.id }}</span></td> -->
             <td>
+              <a href="{% url 'sgierp:item_detail' entry.item.id %}" title="View item details" style="color:inherit;text-decoration:none;">
               {% if entry.item.image %}
               <img src="{{ entry.item.image.url }}" class="item-image-thumb" alt="{{ entry.item.name }}">
               {% else %}
               <div class="item-image-placeholder"><i class="bi bi-box"></i></div>
               {% endif %}
+              </a>
             </td>
-            <td><span class="fw-600">{{ entry.item.code }}</span></td>
-            <td><a href="{% url 'sgierp:item_detail' entry.item.id %}" class="fw-600" style="color:var(--sgi-primary);text-decoration:none;" title="View Item">{{ entry.item.name }}</a></td>
+            <td><a href="{% url 'sgierp:item_detail' entry.item.id %}" class="fw-600" style="color:var(--sgi-primary);text-decoration:none;">{{ entry.item.code }}</a></td>
+            <td><a href="{% url 'sgierp:item_detail' entry.item.id %}" class="fw-600" style="color:inherit;text-decoration:none;" title="View Item">{{ entry.item.name }}</a></td>
             <td>
               <span class="sgi-badge {% if entry.process.is_completed_process %}sgi-badge-green{% elif entry.process.is_rejected_process %}sgi-badge-red{% else %}sgi-badge-orange{% endif %}" style="font-size:11px;">
                 {{ entry.process.name }}
@@ -115,9 +117,9 @@
             <td>
               {% if entry.assigned_to %}
               {% if entry.assigned_to.phone %}
-              <a href="tel:{{ entry.assigned_to.phone }}" style="color:var(--sgi-primary);text-decoration:none;" title="Call {{ entry.assigned_to.name }}">{{ entry.assigned_to.name }}</a>
+              <a href="{% url 'sgierp:assignee_history' entry.assigned_to.id %}" style="color:inherit;text-decoration:none;" title="View {{ entry.assigned_to.name }} stock history">{{ entry.assigned_to.name }}</a>
               {% else %}
-              <span style="color:var(--sgi-primary);">{{ entry.assigned_to.name }}</span>
+              <a href="{% url 'sgierp:assignee_history' entry.assigned_to.id %}" style="color:inherit;text-decoration:none;">{{ entry.assigned_to.name }}</a>
               {% endif %}
               {% else %}
               <span class="text-muted">—</span>
@@ -135,7 +137,7 @@
             </td>
             <td>
               <div style="display:flex;gap:6px;flex-wrap:nowrap;align-items:center;">
-                <a href="{% url 'sgierp:stock_move' %}?item={{ entry.item.id }}" class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm" title="Move Stock">
+                <a href="{% url 'sgierp:stock_move' %}?entry={{ entry.id }}&item={{ entry.item.id }}&process={{ entry.process.id }}" class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm" title="Move Stock">
                   <i class="bi bi-arrow-right-circle"></i>
                 </a>
                 <a href="{% url 'sgierp:inventory_entry_edit' entry.id %}" class="btn-sgi btn-sgi-outline btn-sgi-icon btn-sgi-sm" title="Edit Entry" aria-label="Edit inventory entry">

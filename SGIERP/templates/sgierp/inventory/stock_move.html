@@ -140,6 +140,9 @@
     font-size: 18px;
     flex-shrink: 0;
   }
+  .stock-line { display:grid;grid-template-columns:minmax(0,1fr) 190px 42px;gap:10px;align-items:start;margin-bottom:12px; }
+  .stock-line > button { margin-top:26px; }
+  @media(max-width:640px){.stock-line{grid-template-columns:minmax(0,1fr) 130px 38px;gap:6px;}}
 </style>
 
 <div style="max-width:900px;">
@@ -175,21 +178,40 @@
   <div class="sgi-card-body">
 
     <!-- Item Selection with Visual Indicator -->
-    <div class="sgi-form-group">
+    <div id="stock_item_rows">
+    <div class="stock-line" data-stock-line>
+    <div class="sgi-form-group" style="margin:0;">
       <label class="sgi-label" for="item_search">
         <i class="bi bi-box-seam"></i> Source Item <span class="required">*</span>
       </label>
       <div class="autocomplete-wrapper">
         <div class="sgi-input-group">
           <span class="sgi-input-icon"><i class="bi bi-search"></i></span>
-          <input type="text" class="sgi-input" id="item_search" 
+          <input type="text" class="sgi-input" id="item_search" value="{% if selected_item and selected_stock_entry %}{{ selected_item.code }} — {{ selected_item.name }} ({{ selected_stock_entry.quantity }} {{ selected_item.unit }} @ {{ selected_stock_entry.process.name }}){% endif %}"
             placeholder="Search item code or name..." autocomplete="off">
         </div>
-        <input type="hidden" id="item_id" name="item_id" required>
-        <input type="hidden" id="source_process_id" name="source_process_id">
+        <input type="hidden" id="item_id" name="item_ids[]" value="{% if selected_item %}{{ selected_item.id }}{% endif %}" required>
+        <input type="hidden" id="source_process_id" name="source_process_id" value="{% if selected_stock_entry %}{{ selected_stock_entry.process.id }}{% endif %}">
+        <input type="hidden" id="source_process_id_list" name="source_process_ids[]" value="{% if selected_stock_entry %}{{ selected_stock_entry.process.id }}{% endif %}">
+        <input type="hidden" id="source_assignee_id" name="source_assignee_ids[]" value="{% if selected_stock_entry and selected_stock_entry.assigned_to %}{{ selected_stock_entry.assigned_to.id }}{% endif %}">
+        {% if selected_stock_entry %}<input type="hidden" id="selected_entry_quantity" value="{{ selected_stock_entry.quantity }}">{% endif %}
         <div class="autocomplete-suggestions" id="item_suggestions"></div>
       </div>
     </div>
+    <div class="sgi-form-group" style="margin:0;">
+      <label class="sgi-label" for="quantity"><i class="bi bi-123"></i> Quantity <span class="required">*</span></label>
+      <div class="sgi-input-group"><span class="sgi-input-icon"><i class="bi bi-hash"></i></span><input type="number" class="sgi-input" id="quantity" name="quantities[]" value="{% if form_data %}{{ form_data.quantity|default:'' }}{% elif selected_stock_entry %}{{ selected_stock_entry.quantity }}{% endif %}" min="0.01" step="0.01" required placeholder="Units to move" oninput="updateQuantityDisplay()"></div>
+    </div>
+    <button type="button" class="btn-sgi btn-sgi-primary btn-sgi-icon" data-add-move-stock-line aria-label="Add another item"><i class="bi bi-plus-lg"></i></button>
+    </div>
+    </div>
+    <template id="move_stock_item_template">
+      <div class="stock-line" data-stock-line>
+        <div class="sgi-form-group" style="margin:0;"><label class="sgi-label"><i class="bi bi-box-seam"></i> Source Item <span class="required">*</span></label><div class="autocomplete-wrapper"><div class="sgi-input-group"><span class="sgi-input-icon"><i class="bi bi-search"></i></span><input type="text" class="sgi-input item-search" placeholder="Search item code or name..." autocomplete="off"></div><input type="hidden" class="item-id" name="item_ids[]" required><input type="hidden" class="source-process-id" name="source_process_ids[]"><input type="hidden" class="source-assignee-id" name="source_assignee_ids[]"><div class="autocomplete-suggestions item-suggestions"></div></div></div>
+        <div class="sgi-form-group" style="margin:0;"><label class="sgi-label"><i class="bi bi-123"></i> Quantity <span class="required">*</span></label><div class="sgi-input-group"><span class="sgi-input-icon"><i class="bi bi-hash"></i></span><input type="number" class="sgi-input" name="quantities[]" min="0.01" step="0.01" required placeholder="Units to move"></div></div>
+        <button type="button" class="btn-sgi btn-sgi-outline btn-sgi-icon" onclick="this.closest('[data-stock-line]').remove()" aria-label="Remove item"><i class="bi bi-dash-lg"></i></button>
+      </div>
+    </template>
 
     <!-- Conversion Mode Fields -->
     <div id="conversion_fields" style="display:none;">
@@ -267,19 +289,8 @@
     </div>
 
     <!-- Quantity -->
-    <div class="sgi-form-group">
-      <label class="sgi-label" for="quantity">
-        <i class="bi bi-123"></i> Quantity <span class="required">*</span>
-      </label>
-      <div class="sgi-input-group">
-        <span class="sgi-input-icon"><i class="bi bi-hash"></i></span>
-        <input type="number" class="sgi-input" id="quantity" name="quantity"
-          value="{{ form_data.quantity|default:'' }}"
-          min="0.01" step="0.01" required placeholder="Units to move" oninput="updateQuantityDisplay()">
-      </div>
-    </div>
-
     <!-- Notes -->
+    {% comment %}
     <div class="sgi-form-group">
       <label class="sgi-label" for="price"><i class="bi bi-currency-rupee"></i> Price (per unit)</label>
       <div class="sgi-input-group"><span class="sgi-input-icon">₹</span>
@@ -287,6 +298,7 @@
       </div>
       <small style="color:var(--sgi-text-muted);">Optional. Leave empty to use 0.</small>
     </div>
+    {% endcomment %}
 
     <div class="sgi-form-group">
       <label class="sgi-label" for="notes">
@@ -361,6 +373,8 @@ const itemsData = [
       imageUrl: "{% if item_data.item.image %}{{ item_data.item.image.url|escapejs }}{% endif %}",
       processId: {{ entry.process.id }},
       processName: "{{ entry.process.name|escapejs }}",
+      assignedId: {{ entry.assigned_to.id|default:'null' }},
+      assignedName: "{% if entry.assigned_to %}{{ entry.assigned_to.name|escapejs }}{% else %}Unassigned{% endif %}",
       quantity: {{ entry.quantity }}
     },
     {% endfor %}
@@ -415,8 +429,8 @@ function updateSourceProcess() {
     item => item.id == itemId && item.processId == currentSourceProcessId
   );
 
-  // Fallback: if no process is locked yet, take the first entry for the item
-  if (!selectedItem) {
+  // Use the first stock entry only when the user has not chosen a process yet.
+  if (!selectedItem && !currentSourceProcessId) {
     selectedItem = itemsData.find(item => item.id == itemId);
   }
 
@@ -424,6 +438,13 @@ function updateSourceProcess() {
     // Only update source_process_id if it wasn't already set (i.e. user just chose the item)
     if (!currentSourceProcessId) {
       sourceProcessIdInput.value = selectedItem.processId;
+      document.getElementById('source_process_id_list').value = selectedItem.processId;
+      document.getElementById('source_assignee_id').value = selectedItem.assignedId || '';
+    }
+    const quantityInput = document.getElementById('quantity');
+    if (quantityInput) {
+      quantityInput.value = selectedItem.quantity;
+      updateQuantityDisplay();
     }
 
     // Update visual display
@@ -444,6 +465,38 @@ function updateQuantityDisplay() {
     document.getElementById('quantity_display').textContent = quantity;
   }
 }
+
+function addMoveStockLine() {
+  const template = document.getElementById('move_stock_item_template');
+  if (!template || !template.content.firstElementChild) return;
+  const row = template.content.firstElementChild.cloneNode(true);
+  document.getElementById('stock_item_rows').appendChild(row);
+  const search = row.querySelector('.item-search'), itemId = row.querySelector('.item-id');
+  const processId = row.querySelector('.source-process-id'), assigneeId = row.querySelector('.source-assignee-id');
+  const suggestions = row.querySelector('.item-suggestions'), quantity = row.querySelector('[name="quantities[]"]');
+  function show(filter = '') {
+    const value = filter.toLowerCase().trim(); suggestions.innerHTML = '';
+    const sourceProcess = document.getElementById('source_process_id').value;
+    const sourceAssignee = document.getElementById('source_assignee_id').value || '';
+    itemsData.filter(item => {
+      const selectedElsewhere = Array.from(document.querySelectorAll('#stock_item_rows [name="item_ids[]"]'))
+        .some(input => input !== itemId && input.value == item.id);
+      return !selectedElsewhere && String(item.processId) === String(sourceProcess) && String(item.assignedId || '') === String(sourceAssignee) && (item.code.toLowerCase().includes(value) || item.name.toLowerCase().includes(value));
+    }).forEach(item => {
+      const option = document.createElement('div'); option.className = 'suggestion-item item-suggestion';
+      option.innerHTML = `${item.imageUrl ? `<img src="${item.imageUrl}" class="suggestion-item-img" alt="">` : '<div class="suggestion-item-placeholder"><i class="bi bi-box"></i></div>'}<div><div class="code">${item.code}</div><div class="name">${item.name}</div><div class="unit">${item.quantity} ${item.unit} @ ${item.processName} · ${item.assignedName}</div></div>`;
+      option.addEventListener('click', () => { search.value = `${item.code} — ${item.name} (${item.quantity} ${item.unit} @ ${item.processName} · ${item.assignedName})`; itemId.value = item.id; processId.value = item.processId; assigneeId.value = item.assignedId || ''; if (!quantity.value) quantity.value = item.quantity; suggestions.classList.remove('show'); });
+      suggestions.appendChild(option);
+    });
+    suggestions.classList.toggle('show', suggestions.children.length > 0);
+  }
+  search.addEventListener('input', () => { if (!search.value.trim()) { itemId.value = ''; processId.value = ''; assigneeId.value = ''; } show(search.value); });
+  search.addEventListener('focus', () => show(search.value));
+}
+
+document.addEventListener('click', function(event) {
+  if (event.target.closest('[data-add-move-stock-line]')) addMoveStockLine();
+});
 
 function updateAssigneeDropdown() {
   const toProcessId = document.getElementById('to_process_id').value;
@@ -535,9 +588,11 @@ document.addEventListener('DOMContentLoaded', function() {
     const itemIdInput = document.getElementById('item_id');
     const sourceProcessIdInput = document.getElementById('source_process_id');
     
-    itemSearch.value = `${preselectedItem.code} — ${preselectedItem.name} (${preselectedItem.quantity} ${preselectedItem.unit} @ ${preselectedItem.processName})`;
+    itemSearch.value = `${preselectedItem.code} — ${preselectedItem.name} (${preselectedItem.quantity} ${preselectedItem.unit} @ ${preselectedItem.processName} · ${preselectedItem.assignedName})`;
     itemIdInput.value = preselectedItem.id;
     sourceProcessIdInput.value = preselectedItem.processId;
+    document.getElementById('source_process_id_list').value = preselectedItem.processId;
+    document.getElementById('source_assignee_id').value = preselectedItem.assignedId || '';
     updateSourceProcess();
   }
   {% endif %}
@@ -569,11 +624,11 @@ document.addEventListener('DOMContentLoaded', function() {
     const value = filterValue.toLowerCase().trim();
     itemSuggestions.innerHTML = '';
     
-    const filtered = itemsData.filter(item => 
-      item.code.toLowerCase().includes(value) || 
-      item.name.toLowerCase().includes(value) ||
-      item.processName.toLowerCase().includes(value)
-    );
+    const filtered = itemsData.filter(item => {
+      const selectedElsewhere = Array.from(document.querySelectorAll('#stock_item_rows [name="item_ids[]"]'))
+        .some(input => input !== itemIdInput && input.value == item.id);
+      return !selectedElsewhere && (item.code.toLowerCase().includes(value) || item.name.toLowerCase().includes(value) || item.processName.toLowerCase().includes(value) || item.assignedName.toLowerCase().includes(value));
+    });
     
     if (filtered.length === 0) {
       itemSuggestions.classList.remove('show');
@@ -591,13 +646,17 @@ document.addEventListener('DOMContentLoaded', function() {
         <div style="flex:1;min-width:0;">
           <div class="code">${item.code}</div>
           <div class="name" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${item.name}</div>
-          <div class="unit">${item.quantity} ${item.unit} @ ${item.processName}</div>
+          <div class="unit">${item.quantity} ${item.unit} @ ${item.processName} · ${item.assignedName}</div>
         </div>
       `;
       div.addEventListener('click', function() {
-        itemSearch.value = `${item.code} — ${item.name} (${item.quantity} ${item.unit} @ ${item.processName})`;
+        itemSearch.value = `${item.code} — ${item.name} (${item.quantity} ${item.unit} @ ${item.processName} · ${item.assignedName})`;
         itemIdInput.value = item.id;
         sourceProcessIdInput.value = item.processId;
+        document.getElementById('source_process_id_list').value = item.processId;
+        document.getElementById('source_assignee_id').value = item.assignedId || '';
+        const selectedEntryQuantity = document.getElementById('selected_entry_quantity');
+        if (selectedEntryQuantity) selectedEntryQuantity.value = item.quantity;
         itemSuggestions.classList.remove('show');
         updateSourceProcess();
       });

@@ -135,6 +135,9 @@
     font-size: 18px;
     flex-shrink: 0;
   }
+  .stock-line { display:grid;grid-template-columns:minmax(0,1fr) 190px 42px;gap:10px;align-items:start;margin-bottom:12px; }
+  .stock-line > button { margin-top:26px; }
+  @media(max-width:640px){.stock-line{grid-template-columns:minmax(0,1fr) 130px 38px;gap:6px;}}
 </style>
 
 <div style="max-width:900px;">
@@ -150,20 +153,34 @@
   </div>
   <div class="sgi-card-body">
 
-    <div class="sgi-form-group">
-      <label class="sgi-label" for="item_search">
-        <i class="bi bi-box-seam"></i> Item <span class="required">*</span>
-      </label>
+    <div id="stock_item_rows">
+    <div class="stock-line" data-stock-line>
+      <div class="sgi-form-group" style="margin:0;">
+      <label class="sgi-label" for="item_search"><i class="bi bi-box-seam"></i> Item <span class="required">*</span></label>
       <div class="autocomplete-wrapper">
         <div class="sgi-input-group">
           <span class="sgi-input-icon"><i class="bi bi-search"></i></span>
           <input type="text" class="sgi-input" id="item_search" 
             placeholder="Search item code or name..." autocomplete="off">
         </div>
-        <input type="hidden" id="item_id" name="item_id" required>
+        <input type="hidden" id="item_id" name="item_ids[]" required>
         <div class="autocomplete-suggestions" id="item_suggestions"></div>
       </div>
     </div>
+    <div class="sgi-form-group" style="margin:0;">
+      <label class="sgi-label" for="quantity"><i class="bi bi-123"></i> Quantity <span class="required">*</span></label>
+      <div class="sgi-input-group"><span class="sgi-input-icon"><i class="bi bi-hash"></i></span><input type="number" class="sgi-input" id="quantity" name="quantities[]" min="0.01" step="0.01" required placeholder="Units to add" oninput="updateQuantityDisplay()"></div>
+    </div>
+    <button type="button" class="btn-sgi btn-sgi-primary btn-sgi-icon" data-add-stock-line aria-label="Add another item"><i class="bi bi-plus-lg"></i></button>
+    </div>
+    </div>
+    <template id="stock_item_template">
+      <div class="stock-line" data-stock-line>
+        <div class="sgi-form-group" style="margin:0;"><label class="sgi-label"><i class="bi bi-box-seam"></i> Item <span class="required">*</span></label><div class="autocomplete-wrapper"><div class="sgi-input-group"><span class="sgi-input-icon"><i class="bi bi-search"></i></span><input type="text" class="sgi-input item-search" placeholder="Search item code or name..." autocomplete="off"></div><input type="hidden" class="item-id" name="item_ids[]" required><div class="autocomplete-suggestions item-suggestions"></div></div></div>
+        <div class="sgi-form-group" style="margin:0;"><label class="sgi-label"><i class="bi bi-123"></i> Quantity <span class="required">*</span></label><div class="sgi-input-group"><span class="sgi-input-icon"><i class="bi bi-hash"></i></span><input type="number" class="sgi-input" name="quantities[]" min="0.01" step="0.01" required placeholder="Units to add"></div></div>
+        <button type="button" class="btn-sgi btn-sgi-outline btn-sgi-icon" onclick="this.closest('[data-stock-line]').remove()" aria-label="Remove item"><i class="bi bi-dash-lg"></i></button>
+      </div>
+    </template>
 
     <div class="sgi-form-group">
       <label class="sgi-label" for="process_search">
@@ -198,17 +215,7 @@
       </small>
     </div>
 
-    <div class="sgi-form-group">
-      <label class="sgi-label" for="quantity">
-        <i class="bi bi-123"></i> Quantity <span class="required">*</span>
-      </label>
-      <div class="sgi-input-group">
-        <span class="sgi-input-icon"><i class="bi bi-hash"></i></span>
-        <input type="number" class="sgi-input" id="quantity" name="quantity"
-          min="0.01" step="0.01" required placeholder="Units to add" oninput="updateQuantityDisplay()">
-      </div>
-    </div>
-
+    {% comment %}
     <div class="sgi-form-group">
       <label class="sgi-label" for="price"><i class="bi bi-currency-rupee"></i> Price (per unit)</label>
       <div class="sgi-input-group"><span class="sgi-input-icon">₹</span>
@@ -216,6 +223,7 @@
       </div>
       <small style="color:var(--sgi-text-muted);">Optional. Leave empty to use 0.</small>
     </div>
+    {% endcomment %}
 
     <div class="sgi-form-group">
       <label class="sgi-label" for="remarks">
@@ -298,10 +306,11 @@ function showItemSuggestions(filterValue = '') {
   const value = filterValue.toLowerCase().trim();
   itemSuggestions.innerHTML = '';
   
-  const filtered = itemsData.filter(item => 
-    item.code.toLowerCase().includes(value) || 
-    item.name.toLowerCase().includes(value)
-  );
+  const filtered = itemsData.filter(item => {
+    const selectedElsewhere = Array.from(document.querySelectorAll('#stock_item_rows [name="item_ids[]"]'))
+      .some(input => input !== itemIdInput && input.value == item.id);
+    return !selectedElsewhere && (item.code.toLowerCase().includes(value) || item.name.toLowerCase().includes(value));
+  });
   
   if (filtered.length === 0) {
     itemSuggestions.classList.remove('show');
@@ -336,6 +345,7 @@ function showItemSuggestions(filterValue = '') {
       itemIdInput.value = item.id;
       itemSuggestions.classList.remove('show');
       updateItemDisplay();
+      fillAddStockQuantities();
     });
     itemSuggestions.appendChild(div);
   });
@@ -386,6 +396,7 @@ function showProcessSuggestions(filterValue = '') {
       processIdInput.value = process.id;
       processSuggestions.classList.remove('show');
       updateProcessDisplay();
+      fillAddStockQuantities();
     });
     processSuggestions.appendChild(div);
   });
@@ -513,8 +524,53 @@ function updateQuantityDisplay() {
   const quantity = document.getElementById('quantity').value;
   if (quantity) {
     document.getElementById('quantity_display').textContent = quantity;
+  } else {
+    document.getElementById('quantity_display').textContent = '--';
   }
 }
+
+function fillAddStockQuantities() {
+  const process = processesData.find(p => p.id == processIdInput.value);
+  document.querySelectorAll('#stock_item_rows [data-stock-line]').forEach(row => {
+    const itemId = row.querySelector('[name="item_ids[]"]').value;
+    const quantity = row.querySelector('[name="quantities[]"]');
+    if (!itemId || !process) { quantity.value = ''; return; }
+    const currentEntry = (itemStockMap[itemId] || []).find(entry => entry.process === process.name);
+    quantity.value = currentEntry ? currentEntry.qty : '';
+  });
+  updateQuantityDisplay();
+}
+
+function addStockLine() {
+  const template = document.getElementById('stock_item_template');
+  if (!template || !template.content.firstElementChild) return;
+  const row = template.content.firstElementChild.cloneNode(true);
+  document.getElementById('stock_item_rows').appendChild(row);
+  const search = row.querySelector('.item-search');
+  const idInput = row.querySelector('.item-id');
+  const suggestions = row.querySelector('.item-suggestions');
+  function show(filter = '') {
+    const value = filter.toLowerCase().trim();
+    suggestions.innerHTML = '';
+    itemsData.filter(item => {
+      const selectedElsewhere = Array.from(document.querySelectorAll('#stock_item_rows [name="item_ids[]"]'))
+        .some(input => input !== idInput && input.value == item.id);
+      return !selectedElsewhere && (item.code.toLowerCase().includes(value) || item.name.toLowerCase().includes(value));
+    }).forEach(item => {
+      const option = document.createElement('div'); option.className = 'suggestion-item item-suggestion';
+      option.innerHTML = `${item.imageUrl ? `<img src="${item.imageUrl}" class="suggestion-item-img" alt="">` : '<div class="suggestion-item-placeholder"><i class="bi bi-box"></i></div>'}<div><div class="code">${item.code}</div><div class="name">${item.name}</div><div class="unit">${item.unit}</div></div>`;
+      option.addEventListener('click', () => { search.value = `${item.code} — ${item.name}`; idInput.value = item.id; suggestions.classList.remove('show'); fillAddStockQuantities(); });
+      suggestions.appendChild(option);
+    });
+    suggestions.classList.toggle('show', suggestions.children.length > 0);
+  }
+  search.addEventListener('input', () => { if (!search.value.trim()) idInput.value = ''; show(search.value); });
+  search.addEventListener('focus', () => show(search.value));
+}
+
+document.addEventListener('click', function(event) {
+  if (event.target.closest('[data-add-stock-line]')) addStockLine();
+});
 
 function updateAssigneeDisplay() {
   const assigneeId = assignedIdInput.value;
