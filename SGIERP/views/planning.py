@@ -1,10 +1,12 @@
 """SGIERP Production Planning views (Single Global Plan)."""
 import json
+import math
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import JsonResponse
 from django.contrib import messages
 from django.db import transaction, models
 from django.db.models import Sum, Q, Max
+from django.core.paginator import Paginator
 from django.views.decorators.http import require_POST, require_GET
 from django.views.decorators.csrf import csrf_exempt
 
@@ -43,14 +45,14 @@ def _compute_plan_progress(plan_items, completed_process):
     all_bom_map = {}
     bom_qs = MachineBOM.objects.filter(
         machine_id__in=machine_ids
-    ).select_related('item').values('machine_id', 'item_id', 'quantity_required')
+    ).select_related('item').order_by('machine_id', 'item__code')
 
     for row in bom_qs:
-        all_bom_map.setdefault(row['machine_id'], []).append(
-            (row['item_id'], float(row['quantity_required']))
+        all_bom_map.setdefault(row.machine_id, []).append(
+            (row.item, float(row.quantity_required))
         )
 
-    all_item_ids = {item_id for bom_list in all_bom_map.values() for item_id, _ in bom_list}
+    all_item_ids = {item.id for bom_list in all_bom_map.values() for item, _ in bom_list}
     comp_stock_map = {item_id: 0.0 for item_id in all_item_ids}
     in_proc_stock_map = {item_id: 0.0 for item_id in all_item_ids}
 
@@ -90,6 +92,19 @@ def _compute_plan_progress(plan_items, completed_process):
                 tot_pct = 100.0
                 is_comp = True
                 is_pipe = True
+                part_breakdown = [
+                    {
+                        'item': item,
+                        'quantity_required': req_qty,
+                        'completed_available': None,
+                        'completed_used': None,
+                        'in_process_available': None,
+                        'in_process_used': None,
+                        'shortage': 0.0,
+                        'already_completed': True,
+                    }
+                    for item, req_qty in bom
+                ]
             elif not bom or total_parts_required <= 0:
                 comp_parts = 0.0
                 in_proc_parts = 0.0
@@ -98,10 +113,13 @@ def _compute_plan_progress(plan_items, completed_process):
                 tot_pct = 0.0
                 is_comp = False
                 is_pipe = False
+                part_breakdown = []
             else:
                 comp_parts = 0.0
                 in_proc_parts = 0.0
-                for item_id, req_qty in bom:
+                part_breakdown = []
+                for item, req_qty in bom:
+                    item_id = item.id
                     # 1. Take from available completed stock
                     avail_c = comp_stock_map.get(item_id, 0.0)
                     used_c = min(req_qty, avail_c)
@@ -114,6 +132,16 @@ def _compute_plan_progress(plan_items, completed_process):
                     used_ip = min(needed, avail_ip)
                     in_proc_parts += used_ip
                     in_proc_stock_map[item_id] = max(0.0, avail_ip - used_ip)
+                    part_breakdown.append({
+                        'item': item,
+                        'quantity_required': req_qty,
+                        'completed_available': avail_c,
+                        'completed_used': used_c,
+                        'in_process_available': avail_ip,
+                        'in_process_used': used_ip,
+                        'shortage': max(0.0, needed - used_ip),
+                        'already_completed': False,
+                    })
 
                 comp_pct = min(100.0, (comp_parts / total_parts_required * 100)) if total_parts_required else 0.0
                 in_proc_pct = min(100.0 - comp_pct, (in_proc_parts / total_parts_required * 100)) if total_parts_required else 0.0
@@ -132,6 +160,7 @@ def _compute_plan_progress(plan_items, completed_process):
                 'total_parts_required': total_parts_required,
                 'is_fully_completed': is_comp,
                 'is_fully_in_pipeline': is_pipe,
+                'parts': part_breakdown,
             })
 
         fully_ready_units = sum(1 for u in unit_progress_bars if u['is_fully_completed'])
@@ -192,6 +221,77 @@ def planning_view(request):
         'page_title': 'Production Planning',
     }
     return render(request, 'sgierp/planning/detail.html', context)
+
+
+@sgi_login_required
+def planning_item_detail(request, item_id):
+    """Show per-unit component allocation for a queue item, including prior allocations."""
+    plan = _get_single_plan()
+    selected = get_object_or_404(ProductionPlanItem.objects.select_related('machine'), id=item_id, plan=plan)
+    completed_process = _get_completed_process()
+    raw_items = [
+        {
+            'id': item.id,
+            'machine': item.machine,
+            'quantity': item.quantity,
+            'completed_quantity': item.completed_quantity,
+            'order': item.order,
+            'tag': item.tag,
+        }
+        for item in plan.items.select_related('machine').order_by('order', 'id')
+    ]
+    enriched = _compute_plan_progress(raw_items, completed_process)
+    selected_progress = next((item for item in enriched if item['id'] == selected.id), None)
+    try:
+        default_per_page = request.user.erp_profile.default_per_page
+    except Exception:
+        default_per_page = '20'
+    per_page = request.GET.get('per_page', default_per_page)
+    unit_list = selected_progress['unit_progress_bars']
+    for unit in unit_list:
+        for part in unit['parts']:
+            required = part['quantity_required']
+            if part['already_completed']:
+                part['coverage_percent'] = 100
+                part['units_possible'] = 0
+            else:
+                allocated = part['completed_used'] + part['in_process_used']
+                available = part['completed_available'] + part['in_process_available']
+                part['coverage_percent'] = min(100, (allocated / required * 100)) if required else 100
+                part['units_possible'] = math.floor(available / required) if required else 0
+            part['unit_bar_range'] = range(min(part['units_possible'], 20))
+            part['unit_bar_overflow'] = part['units_possible'] > 20
+    total_count = len(unit_list)
+    if per_page == 'all':
+        unit_progress_bars = unit_list
+        page_obj = None
+        start_index = 1 if total_count else 0
+        end_index = total_count
+    else:
+        try:
+            per_page_int = int(per_page)
+            if per_page_int not in (20, 50, 100, 500):
+                per_page_int = int(default_per_page) if str(default_per_page).isdigit() else 20
+        except (TypeError, ValueError):
+            per_page_int = int(default_per_page) if str(default_per_page).isdigit() else 20
+        per_page = str(per_page_int)
+        paginator = Paginator(unit_list, per_page_int)
+        page_obj = paginator.get_page(request.GET.get('page', 1))
+        unit_progress_bars = page_obj.object_list
+        start_index = (page_obj.number - 1) * per_page_int + 1 if total_count else 0
+        end_index = min(page_obj.number * per_page_int, total_count)
+    return render(request, 'sgierp/planning/item_detail.html', {
+        'plan_item': selected_progress,
+        'unit_progress_bars': unit_progress_bars,
+        'page_obj': page_obj,
+        'per_page': per_page,
+        'default_per_page': default_per_page,
+        'start_index': start_index,
+        'end_index': end_index,
+        'total_count': total_count,
+        'completed_process': completed_process,
+        'page_title': f'{selected.machine.code} Planning Breakdown',
+    })
 
 
 @sgi_login_required

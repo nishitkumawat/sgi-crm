@@ -1,0 +1,121 @@
+{% extends 'sgierp/base.html' %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block page_title %}{{ page_title }}{% endblock %}
+{% block breadcrumb %}
+<a href="{% url 'sgierp:planning_list' %}" class="breadcrumb-parent">Planning</a>
+<span class="breadcrumb-sep"><i class="bi bi-chevron-right"></i></span>
+<span class="page-title">{{ plan_item.machine.code }}</span>
+{% endblock %}
+
+{% block content %}
+<style>
+  .planning-machine-header { display:flex;gap:20px;align-items:flex-start;min-width:0; }
+  .planning-machine-header-content { flex:1;min-width:0; }
+  .machine-bom-view-table { width:100%;table-layout:fixed; }
+  .machine-bom-view-table th:nth-child(1),.machine-bom-view-table td:nth-child(1) { width:4%; }
+  .machine-bom-view-table th:nth-child(2),.machine-bom-view-table td:nth-child(2) { width:6%; }
+  .machine-bom-view-table th:nth-child(3),.machine-bom-view-table td:nth-child(3) { width:25%; }
+  .machine-bom-view-table th:nth-child(4),.machine-bom-view-table td:nth-child(4) { width:11%; }
+  .machine-bom-view-table th:nth-child(5),.machine-bom-view-table td:nth-child(5) { width:14%; }
+  .machine-bom-view-table th:nth-child(6),.machine-bom-view-table td:nth-child(6) { width:10%; }
+  .machine-bom-view-table th:nth-child(7),.machine-bom-view-table td:nth-child(7) { width:10%; }
+  .machine-bom-view-table th:nth-child(8),.machine-bom-view-table td:nth-child(8) { width:20%; }
+  .machine-bom-view-table th,.machine-bom-view-table td { overflow-wrap:anywhere;word-break:normal; }
+  .unit-mini-bars { display:flex;gap:2px;flex-wrap:wrap;align-items:center;margin-top:3px; }
+  .unit-mini-bar { width:9px;height:9px;border-radius:2px;flex-shrink:0;background:var(--sgi-primary); }
+  @media(max-width:768px) {
+    .planning-machine-header { flex-wrap:wrap;gap:12px;padding:14px!important; }
+    .planning-machine-header-content { flex:1 1 calc(100% - 72px); }
+    .planning-machine-header-content h2 { font-size:18px!important;overflow-wrap:anywhere; }
+    .machine-bom-view-table,.machine-bom-view-table tbody { display:block;width:100%; }
+    .machine-bom-view-table thead { display:none; }
+    .machine-bom-view-table tr { display:block;width:100%;padding:8px 10px;border-bottom:1px solid var(--sgi-border); }
+    .machine-bom-view-table td { display:flex;align-items:flex-start;gap:10px;width:100%!important;padding:6px 0!important;border:0;min-width:0;overflow-wrap:anywhere; }
+    .machine-bom-view-table td::before { content:attr(data-label);flex:0 0 38%;max-width:130px;color:var(--sgi-text-muted);font-size:11px;font-weight:600; }
+    .machine-bom-view-table td:nth-child(1) { display:none; }
+    .machine-bom-view-table td:nth-child(2) img,.machine-bom-view-table td:nth-child(2) span { width:36px!important;height:36px!important; }
+    .machine-bom-wrap + .pagination-container { flex-direction:column;align-items:stretch; }
+    .machine-bom-wrap + .pagination-container .pagination-controls { justify-content:space-between;flex-wrap:wrap; }
+    .machine-bom-wrap + .pagination-container .pagination-ranges { flex-wrap:wrap; }
+  }
+</style>
+
+<div class="sgi-card" style="margin-bottom:20px;">
+  <div class="sgi-card-body planning-machine-header">
+    {% if plan_item.machine.image %}
+    <img src="{{ plan_item.machine.image.url }}" class="item-image-thumb" alt="{{ plan_item.machine.name }}" style="width:80px;height:80px;border-radius:10px;object-fit:cover;border:1px solid var(--sgi-border);flex-shrink:0;">
+    {% else %}
+    <div style="width:80px;height:80px;border-radius:10px;background:var(--sgi-primary-bg);display:flex;align-items:center;justify-content:center;font-size:32px;color:var(--sgi-primary);flex-shrink:0;"><i class="bi bi-cpu"></i></div>
+    {% endif %}
+    <div class="planning-machine-header-content">
+      <h2 style="font-size:22px;font-weight:800;margin-bottom:6px;">{{ plan_item.machine.name }}</h2>
+      <div style="font-size:13px;color:var(--sgi-text-muted);"><i class="bi bi-tag"></i> {{ plan_item.machine.code }}</div>
+      {% if plan_item.tag %}<div style="margin-top:6px;font-size:13px;color:var(--sgi-text-muted);">{{ plan_item.tag }}</div>{% endif %}
+      <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin-top:10px;">
+        <span>Queue priority: <strong>{{ plan_item.order|add:1 }}</strong></span><span>Planned: <strong>{{ plan_item.quantity }}</strong></span>
+        <span>Completed: <strong>{{ plan_item.completed_quantity }}</strong></span><span>Fully ready: <strong>{{ plan_item.fully_ready_units }}</strong></span>
+        <span>In pipeline: <strong>{{ plan_item.in_pipeline_units }}</strong></span>
+      </div>
+    </div>
+    <a href="{% url 'sgierp:planning_list' %}" class="btn-sgi btn-sgi-outline btn-sgi-sm"><i class="bi bi-arrow-left"></i> Back</a>
+  </div>
+</div>
+
+<div class="sgi-card" style="margin-bottom:20px;">
+  <div class="sgi-card-header">
+    <div class="sgi-card-title"><div class="card-icon"><i class="bi bi-list-ul"></i></div>Readiness Breakdown ({{ total_count }} units)</div>
+  </div>
+  <div class="sgi-card-body" style="padding-bottom:12px;">
+    <div style="padding:10px 12px;border-radius:8px;background:var(--sgi-primary-bg);color:var(--sgi-text);font-size:12px;">
+      Stock allocation follows the Planning queue from top to bottom. Completed stock is allocated first, followed by in-process stock. Allocated quantities are shown under stock available.
+    </div>
+  </div>
+  <div class="sgi-table-wrap machine-bom-wrap">
+    {% if unit_progress_bars %}
+    <table class="bom-table machine-bom-view-table" style="width:100%;">
+      <thead><tr>
+        <th>#</th><th>Image</th><th>Item</th><th>Qty / Machine</th><th>Completed Stock Available</th><th>Stock Coverage</th><th>Units Possible</th><th>Sufficient for 1 Unit?</th>
+      </tr></thead>
+      <tbody>
+        {% for unit in unit_progress_bars %}
+          {% for part in unit.parts %}
+          <tr>
+            <td data-label="#">{{ forloop.parentloop.counter0|add:start_index }}</td>
+            <td data-label="Image" style="width:64px;">
+              {% if part.item.image %}<img src="{{ part.item.image.url }}" class="item-image-thumb" alt="{{ part.item.name }}" loading="lazy" decoding="async" style="width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--sgi-border);">
+              {% else %}<span aria-label="No image" style="display:inline-flex;width:44px;height:44px;align-items:center;justify-content:center;border-radius:6px;background:var(--sgi-primary-bg);color:var(--sgi-primary);"><i class="bi bi-box-seam"></i></span>{% endif %}
+            </td>
+            <td data-label="Item"><strong>{{ part.item.code }}</strong><span style="color:var(--sgi-text-muted);"> — {{ part.item.name }}</span><div style="font-size:11px;color:var(--sgi-text-muted);margin-top:3px;">Planning unit {{ unit.unit_number }}</div></td>
+            <td data-label="Qty / Machine"><strong>{{ part.quantity_required|floatformat:"-2" }}</strong> {{ part.item.unit }}</td>
+            {% if part.already_completed %}
+            <td data-label="Completed Stock Available"><span class="sgi-badge sgi-badge-green"><i class="bi bi-check-lg"></i> Unit completed</span></td>
+            <td data-label="Stock Coverage"><strong class="sufficient">100%</strong></td>
+            <td data-label="Units Possible"><span style="color:var(--sgi-text-muted);">—</span></td>
+            <td data-label="Sufficient for 1 Unit?"><span class="sgi-badge sgi-badge-green"><i class="bi bi-check-lg"></i> Yes</span></td>
+            {% else %}
+            <td data-label="Completed Stock Available">
+              <strong class="{% if part.coverage_percent < 100 %}insufficient{% else %}sufficient{% endif %}">{{ part.completed_available|floatformat:"-2" }}</strong> {{ part.item.unit }}
+              {% if part.in_process_available > 0 %}<div style="font-size:11px;color:#0284c7;font-weight:600;margin-top:2px;">+{{ part.in_process_available|floatformat:"-2" }} in process</div>{% endif %}
+              <div style="font-size:11px;color:var(--sgi-text-muted);margin-top:2px;">Allocated: {{ part.completed_used|floatformat:"-2" }} completed{% if part.in_process_used > 0 %}, {{ part.in_process_used|floatformat:"-2" }} in process{% endif %}</div>
+            </td>
+            <td data-label="Stock Coverage"><strong class="{% if part.coverage_percent < 100 %}insufficient{% else %}sufficient{% endif %}">{{ part.coverage_percent|floatformat:0 }}%</strong></td>
+            <td data-label="Units Possible">
+              {% if part.units_possible > 0 %}<strong style="font-size:14px;">{{ part.units_possible }}</strong><div class="unit-mini-bars">{% for _ in part.unit_bar_range %}<div class="unit-mini-bar"></div>{% endfor %}{% if part.unit_bar_overflow %}<span style="font-size:10px;color:var(--sgi-text-muted);">+{{ part.units_possible|add:"-20" }}</span>{% endif %}</div>
+              {% else %}<span style="color:var(--sgi-danger);font-size:12px;">0</span>{% endif %}
+            </td>
+            <td data-label="Sufficient for 1 Unit?">{% if part.coverage_percent >= 100 %}<span class="sgi-badge sgi-badge-green"><i class="bi bi-check-lg"></i> Yes</span>{% else %}<span class="sgi-badge sgi-badge-red"><i class="bi bi-x-lg"></i> No</span>{% endif %}</td>
+            {% endif %}
+          </tr>
+          {% empty %}
+          <tr><td colspan="8" class="text-muted">No bill of materials is defined for this machine.</td></tr>
+          {% endfor %}
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="sgi-empty" style="padding:30px;"><h4>No units to show</h4><p>This planning item has no pending units.</p></div>
+    {% endif %}
+  </div>
+  {% if total_count %}{% include 'sgierp/components/pagination.html' %}{% endif %}
+</div>
+{% endblock %}
