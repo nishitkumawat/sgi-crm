@@ -849,28 +849,52 @@ document.addEventListener('click', async function(event) {
     const table = document.getElementById(pdfButton.dataset.tableId);
     if (!table) { window.alert('The table could not be found.'); return; }
     const exportImages = [...table.querySelectorAll('img.history-export-image, img.item-image-thumb')];
-    await Promise.all(exportImages.map(image => {
-      image.loading = 'eager';
-      if (image.complete) return Promise.resolve();
-      return new Promise(resolve => {
-        image.addEventListener('load', resolve, { once: true });
+    const exportImageData = new Map();
+    const preloadPlanningImages = pdfButton.dataset.pdfLayout === 'planning';
+    await Promise.all(exportImages.map(image => new Promise(resolve => {
+      const source = image.currentSrc || image.src;
+      if (!source) { resolve(); return; }
+      const encode = loadedImage => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = 72; canvas.height = 72;
+          canvas.getContext('2d').drawImage(loadedImage, 0, 0, 72, 72);
+          exportImageData.set(image, canvas.toDataURL('image/jpeg', 0.78));
+        } catch (_) {}
+        resolve();
+      };
+      if (image.complete && image.naturalWidth) { encode(image); return; }
+
+      if (!preloadPlanningImages) {
+        image.loading = 'eager';
+        image.addEventListener('load', () => encode(image), { once: true });
         image.addEventListener('error', resolve, { once: true });
         window.setTimeout(resolve, 2000);
-      });
-    }));
+        return;
+      }
+
+      // Use a separate eager image so lazy/off-screen thumbnails are reliably
+      // decoded before the export rows are serialized.
+      const loader = new Image();
+      let settled = false;
+      const finish = loadedImage => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeout);
+        if (loadedImage?.naturalWidth) encode(loadedImage);
+        else resolve();
+      };
+      const timeout = window.setTimeout(() => finish(null), 12000);
+      loader.onload = () => finish(loader);
+      loader.onerror = () => finish(null);
+      loader.src = source;
+    })));
     const headerRow = table.querySelector('thead tr');
     const headers = [...(headerRow?.querySelectorAll('th,td') || [])].map(cell => cell.innerText.trim());
     const rows = [...table.querySelectorAll('tbody tr')].map(row => [...row.querySelectorAll('th,td')].map(cell => {
       const value = cell.innerText.trim();
       const image = cell.querySelector('img.history-export-image, img.item-image-thumb');
-      if (image && image.complete && image.naturalWidth) {
-        try {
-          const canvas = document.createElement('canvas');
-          canvas.width = 72; canvas.height = 72;
-          canvas.getContext('2d').drawImage(image, 0, 0, 72, 72);
-          return { text: value, image: canvas.toDataURL('image/jpeg', 0.78) };
-        } catch (_) {}
-      }
+      if (image && exportImageData.has(image)) return { text: value, image: exportImageData.get(image) };
       if (value) return value;
       return [...cell.querySelectorAll('img[alt]')].map(image => image.alt).filter(Boolean).join(' ');
     }));
