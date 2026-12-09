@@ -103,8 +103,8 @@ def table_pdf_export(request):
         page_width, page_height = A4
         margin = 24
         header_bottom = page_height - 55
-        columns = 3 if planning_layout else 4
-        rows_per_page = 4 if planning_layout else 5
+        columns = 2 if planning_layout else 4
+        rows_per_page = 10 if planning_layout else 5
         items_per_page = columns * rows_per_page
         cell_width = (page_width - 2 * margin) / columns
         cell_height = (header_bottom - 22) / rows_per_page
@@ -128,9 +128,65 @@ def table_pdf_export(request):
                 pdf.setLineWidth(.55)
                 pdf.roundRect(x + 2, y + 2, cell_width - 4, cell_height - 4, 3, stroke=1, fill=0)
                 image_value = next((value for value in row if isinstance(value, dict) and value.get('image')), None)
-                image_box_h = 48 if planning_layout else 72
-                image_box_w = min(cell_width - 20, 96) if planning_layout else cell_width - 14
-                image_y = y + cell_height - image_box_h - (12 if planning_layout else 8)
+                if planning_layout:
+                    image_box = 44
+                    image_x = x + 9
+                    image_y = y + (cell_height - image_box) / 2
+                    image_drawn = False
+                    if image_value:
+                        try:
+                            image_data = base64.b64decode(image_value['image'].split(',', 1)[1], validate=True)
+                            image = ImageReader(BytesIO(image_data))
+                            image_w, image_h = image.getSize()
+                            scale = min(image_box / image_w, image_box / image_h)
+                            draw_w, draw_h = image_w * scale, image_h * scale
+                            pdf.drawImage(image, image_x + (image_box - draw_w) / 2, image_y + (image_box - draw_h) / 2,
+                                          width=draw_w, height=draw_h, preserveAspectRatio=True, mask='auto')
+                            image_drawn = True
+                        except (ValueError, IndexError, TypeError):
+                            pass
+                    if not image_drawn:
+                        pdf.setFillColorRGB(.94, .96, .98)
+                        pdf.roundRect(image_x, image_y, image_box, image_box, 3, stroke=0, fill=1)
+                        pdf.setFillColorRGB(.48, .53, .60)
+                        pdf.setFont('Helvetica', 7.2)
+                        pdf.drawCentredString(image_x + image_box / 2, image_y + image_box / 2 - 3, 'No image')
+
+                    text_values = [(str(headers[position]), str(value.get('text') or '') if isinstance(value, dict) else str(value or ''))
+                                   for position, value in enumerate(row)
+                                   if not isinstance(value, dict) or not value.get('image')]
+                    item_value = next((value for header, value in text_values if header.strip().lower() in {'item', 'product', 'name', 'item name'}), '')
+                    card_text_x = image_x + image_box + 10
+                    card_text_width = cell_width - (card_text_x - x) - 9
+                    item_lines = _pdf_wrap(item_value.replace('\n', ' ').encode('latin-1', 'replace').decode('latin-1'),
+                                           'Helvetica-Bold', 9, card_text_width, 2)
+                    pdf.setFillColorRGB(.09, .16, .28)
+                    pdf.setFont('Helvetica-Bold', 9)
+                    text_y = y + cell_height - 14
+                    for line_number, line in enumerate(item_lines):
+                        pdf.drawString(card_text_x, text_y - line_number * 10, line)
+
+                    visible_details = [(header, value) for header, value in text_values
+                                       if header.strip().lower() not in {'image', 'item', 'product', 'name', 'item name'} and value.strip()]
+                    detail_y = text_y - len(item_lines) * 10 - 2
+                    pdf.setFillColorRGB(.30, .35, .42)
+                    pdf.setFont('Helvetica', 7.2)
+                    for detail_index, (header, value) in enumerate(visible_details[:5]):
+                        short_header = {
+                            'qty / machine': 'Qty / Machine',
+                            'completed stock available': 'Stock Available',
+                            'stock coverage': 'Coverage',
+                            'units possible': 'Units Possible',
+                            'sufficient for 1 unit?': 'Sufficient',
+                        }.get(header.strip().lower(), header)
+                        detail = f'{short_header}: {value.replace(chr(10), " ")}'.encode('latin-1', 'replace').decode('latin-1')
+                        lines = simpleSplit(detail, 'Helvetica', 7.2, card_text_width)
+                        pdf.drawString(card_text_x, detail_y - detail_index * 9, lines[0][:100] if lines else '')
+                    continue
+
+                image_box_h = 38 if planning_layout else 72
+                image_box_w = min(cell_width - 20, 72) if planning_layout else cell_width - 14
+                image_y = y + cell_height - image_box_h - (10 if planning_layout else 8)
                 image_drawn = False
                 if image_value:
                     try:
@@ -163,9 +219,9 @@ def table_pdf_export(request):
                     code_index = None
 
                 code_text = text_values[code_index][1] if code_index is not None else ''
-                code_font = 11 if planning_layout else 9.5
-                code_leading = 13 if planning_layout else 10
-                text_top = image_y - (8 if planning_layout else 9)
+                code_font = 9.8 if planning_layout else 9.5
+                code_leading = 11 if planning_layout else 10
+                text_top = image_y - (7 if planning_layout else 9)
                 code_lines = _pdf_wrap(code_text.replace('\n', ' ').encode('latin-1', 'replace').decode('latin-1'), 'Helvetica-Bold', code_font, cell_width - 14, 2) if code_text else []
                 pdf.setFillColorRGB(.09, .16, .28)
                 pdf.setFont('Helvetica-Bold', code_font)
@@ -174,16 +230,16 @@ def table_pdf_export(request):
 
                 title_text = text_values[title_index][1] if title_index is not None else ''
                 name_y_start = text_top - len(code_lines) * code_leading - (3 if planning_layout else 2)
-                title_font = 9.5 if planning_layout else 7.5
-                title_leading = 11 if planning_layout else 8.5
+                title_font = 8.5 if planning_layout else 7.5
+                title_leading = 9.5 if planning_layout else 8.5
                 title_lines = _pdf_wrap(title_text.replace('\n', ' ').encode('latin-1', 'replace').decode('latin-1'), 'Helvetica', title_font, cell_width - 14, 3 if planning_layout else 2)
                 pdf.setFont('Helvetica', title_font)
                 for line_number, line in enumerate(title_lines):
                     pdf.drawCentredString(x + cell_width / 2, name_y_start - line_number * title_leading, line)
 
                 detail_y = name_y_start - len(title_lines) * title_leading - (5 if planning_layout else 4)
-                detail_font = 8 if planning_layout else 6.2
-                detail_leading = 9 if planning_layout else 7.2
+                detail_font = 7.2 if planning_layout else 6.2
+                detail_leading = 8 if planning_layout else 7.2
                 pdf.setFillColorRGB(.30, .35, .42)
                 pdf.setFont('Helvetica', detail_font)
                 visible_details = [(header, value) for position, (header, value) in enumerate(text_values)
