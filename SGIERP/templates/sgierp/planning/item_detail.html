@@ -12,14 +12,13 @@
   .planning-machine-header { display:flex;gap:20px;align-items:flex-start;min-width:0; }
   .planning-machine-header-content { flex:1;min-width:0; }
   .machine-bom-view-table { width:100%;table-layout:fixed; }
-  .machine-bom-view-table th:nth-child(1),.machine-bom-view-table td:nth-child(1) { width:4%; }
-  .machine-bom-view-table th:nth-child(2),.machine-bom-view-table td:nth-child(2) { width:6%; }
-  .machine-bom-view-table th:nth-child(3),.machine-bom-view-table td:nth-child(3) { width:25%; }
-  .machine-bom-view-table th:nth-child(4),.machine-bom-view-table td:nth-child(4) { width:11%; }
-  .machine-bom-view-table th:nth-child(5),.machine-bom-view-table td:nth-child(5) { width:14%; }
+  .machine-bom-view-table th:nth-child(1),.machine-bom-view-table td:nth-child(1) { width:7%; }
+  .machine-bom-view-table th:nth-child(2),.machine-bom-view-table td:nth-child(2) { width:27%; }
+  .machine-bom-view-table th:nth-child(3),.machine-bom-view-table td:nth-child(3) { width:12%; }
+  .machine-bom-view-table th:nth-child(4),.machine-bom-view-table td:nth-child(4) { width:15%; }
+  .machine-bom-view-table th:nth-child(5),.machine-bom-view-table td:nth-child(5) { width:10%; }
   .machine-bom-view-table th:nth-child(6),.machine-bom-view-table td:nth-child(6) { width:10%; }
-  .machine-bom-view-table th:nth-child(7),.machine-bom-view-table td:nth-child(7) { width:10%; }
-  .machine-bom-view-table th:nth-child(8),.machine-bom-view-table td:nth-child(8) { width:20%; }
+  .machine-bom-view-table th:nth-child(7),.machine-bom-view-table td:nth-child(7) { width:19%; }
   .machine-bom-view-table th,.machine-bom-view-table td { overflow-wrap:anywhere;word-break:normal; }
   .unit-mini-bars { display:flex;gap:2px;flex-wrap:wrap;align-items:center;margin-top:3px; }
   .unit-mini-bar { width:9px;height:9px;border-radius:2px;flex-shrink:0;background:var(--sgi-primary); }
@@ -32,8 +31,7 @@
     .machine-bom-view-table tr { display:block;width:100%;padding:8px 10px;border-bottom:1px solid var(--sgi-border); }
     .machine-bom-view-table td { display:flex;align-items:flex-start;gap:10px;width:100%!important;padding:6px 0!important;border:0;min-width:0;overflow-wrap:anywhere; }
     .machine-bom-view-table td::before { content:attr(data-label);flex:0 0 38%;max-width:130px;color:var(--sgi-text-muted);font-size:11px;font-weight:600; }
-    .machine-bom-view-table td:nth-child(1) { display:none; }
-    .machine-bom-view-table td:nth-child(2) img,.machine-bom-view-table td:nth-child(2) span { width:36px!important;height:36px!important; }
+    .machine-bom-view-table td:nth-child(1) img,.machine-bom-view-table td:nth-child(1) span { width:36px!important;height:36px!important; }
     .machine-bom-wrap + .pagination-container { flex-direction:column;align-items:stretch; }
     .machine-bom-wrap + .pagination-container .pagination-controls { justify-content:space-between;flex-wrap:wrap; }
     .machine-bom-wrap + .pagination-container .pagination-ranges { flex-wrap:wrap; }
@@ -64,6 +62,7 @@
 <div class="sgi-card" style="margin-bottom:20px;">
   <div class="sgi-card-header">
     <div class="sgi-card-title"><div class="card-icon"><i class="bi bi-list-ul"></i></div>Readiness Breakdown ({{ total_count }} units)</div>
+    {% if unit_progress_bars %}<div class="sgi-card-actions">{% include 'sgierp/components/export_menu.html' with table_id='planningBreakdownTable' filename=plan_item.machine.code|add:'_planning_breakdown' title=plan_item.machine.code|add:' Planning Breakdown' %}</div>{% endif %}
   </div>
   <div class="sgi-card-body" style="padding-bottom:12px;">
     <div style="padding:10px 12px;border-radius:8px;background:var(--sgi-primary-bg);color:var(--sgi-text);font-size:12px;">
@@ -72,15 +71,14 @@
   </div>
   <div class="sgi-table-wrap machine-bom-wrap">
     {% if unit_progress_bars %}
-    <table class="bom-table machine-bom-view-table" style="width:100%;">
+    <table id="planningBreakdownTable" class="bom-table machine-bom-view-table" style="width:100%;">
       <thead><tr>
-        <th>#</th><th>Image</th><th>Item</th><th>Qty / Machine</th><th>Completed Stock Available</th><th>Stock Coverage</th><th>Units Possible</th><th>Sufficient for 1 Unit?</th>
+        <th>Image</th><th>Item</th><th>Qty / Machine</th><th>Completed Stock Available</th><th>Stock Coverage</th><th>Units Possible</th><th>Sufficient for 1 Unit?</th>
       </tr></thead>
       <tbody>
         {% for unit in unit_progress_bars %}
           {% for part in unit.parts %}
           <tr>
-            <td data-label="#">{{ forloop.parentloop.counter0|add:start_index }}</td>
             <td data-label="Image" style="width:64px;">
               {% if part.item.image %}<img src="{{ part.item.image.url }}" class="item-image-thumb" alt="{{ part.item.name }}" loading="lazy" decoding="async" style="width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--sgi-border);">
               {% else %}<span aria-label="No image" style="display:inline-flex;width:44px;height:44px;align-items:center;justify-content:center;border-radius:6px;background:var(--sgi-primary-bg);color:var(--sgi-primary);"><i class="bi bi-box-seam"></i></span>{% endif %}
@@ -107,7 +105,7 @@
             {% endif %}
           </tr>
           {% empty %}
-          <tr><td colspan="8" class="text-muted">No bill of materials is defined for this machine.</td></tr>
+          <tr><td colspan="7" class="text-muted">No bill of materials is defined for this machine.</td></tr>
           {% endfor %}
         {% endfor %}
       </tbody>

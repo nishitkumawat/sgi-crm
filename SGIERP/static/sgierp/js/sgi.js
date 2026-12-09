@@ -144,6 +144,9 @@ document.addEventListener('DOMContentLoaded', function () {
   document.querySelectorAll('a[href]').forEach(link => {
     link.addEventListener('click', function(e) {
       const href = this.getAttribute('href');
+      // Image thumbnails inside item links open the shared preview. Do not
+      // leave the page loader active when that click is cancelled for preview.
+      if (e.target instanceof Element && e.target.closest('.item-image-thumb')) return;
       // Skip if it's a same-page anchor, mailto, tel, or has data-confirm
       if (href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:') ||
           this.hasAttribute('download') || this.hasAttribute('data-confirm') || this.classList.contains('no-loader')) {
