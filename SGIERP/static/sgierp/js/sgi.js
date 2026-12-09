@@ -882,7 +882,7 @@ document.addEventListener('click', async function(event) {
       const response = await fetch(pdfButton.dataset.pdfUrl, {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token || '' },
-        body: JSON.stringify({ headers, rows, title: pdfButton.dataset.title, filename: pdfButton.dataset.filename }),
+        body: JSON.stringify({ headers, rows, title: pdfButton.dataset.title, filename: pdfButton.dataset.filename, layout: pdfButton.dataset.pdfLayout }),
       });
       if (!response.ok) {
         let message = 'PDF export failed.';

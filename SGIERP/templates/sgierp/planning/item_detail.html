@@ -62,7 +62,7 @@
 <div class="sgi-card" style="margin-bottom:20px;">
   <div class="sgi-card-header">
     <div class="sgi-card-title"><div class="card-icon"><i class="bi bi-list-ul"></i></div>Readiness Breakdown ({{ total_count }} units)</div>
-    {% if unit_progress_bars %}<div class="sgi-card-actions">{% include 'sgierp/components/export_menu.html' with table_id='planningBreakdownTable' filename=plan_item.machine.code|add:'_planning_breakdown' title=plan_item.machine.code|add:' Planning Breakdown' %}</div>{% endif %}
+    {% if unit_progress_bars %}<div class="sgi-card-actions">{% include 'sgierp/components/export_menu.html' with table_id='planningBreakdownTable' filename=plan_item.machine.code|add:'_planning_breakdown' title=plan_item.machine.code|add:' Planning Breakdown' pdf_layout='planning' %}</div>{% endif %}
   </div>
   <div class="sgi-card-body" style="padding-bottom:12px;">
     <div style="padding:10px 12px;border-radius:8px;background:var(--sgi-primary-bg);color:var(--sgi-text);font-size:12px;">

@@ -64,6 +64,7 @@ def table_pdf_export(request):
         rows = payload.get('rows', [])
         title = str(payload.get('title') or 'Table Export')[:120]
         filename = re.sub(r'[^A-Za-z0-9_-]+', '_', str(payload.get('filename') or 'export'))[:80] or 'export'
+        planning_layout = payload.get('layout') == 'planning'
         if not isinstance(headers, list) or not headers or len(headers) > 30:
             raise ValueError('The table has an unsupported number of columns.')
         if not isinstance(rows, list) or len(rows) > 3000:
@@ -102,29 +103,34 @@ def table_pdf_export(request):
         page_width, page_height = A4
         margin = 24
         header_bottom = page_height - 55
-        cell_width = (page_width - 2 * margin) / 4
-        cell_height = (header_bottom - 22) / 5
+        columns = 3 if planning_layout else 4
+        rows_per_page = 4 if planning_layout else 5
+        items_per_page = columns * rows_per_page
+        cell_width = (page_width - 2 * margin) / columns
+        cell_height = (header_bottom - 22) / rows_per_page
         skip_headers = {'created by', 'active', 'inactive', 'status', 'created', 'created date', 'date created'}
 
-        for page_index in range(max(1, (len(clean_rows) + 19) // 20)):
-            page_rows = clean_rows[page_index * 20:(page_index + 1) * 20]
+        page_count = max(1, (len(clean_rows) + items_per_page - 1) // items_per_page)
+        for page_index in range(page_count):
+            page_rows = clean_rows[page_index * items_per_page:(page_index + 1) * items_per_page]
             pdf.setFillColorRGB(.09, .16, .28)
             pdf.setFont('Helvetica-Bold', 15)
             pdf.drawString(margin, page_height - 29, title[:44])
             pdf.setFillColorRGB(.36, .41, .48)
             pdf.setFont('Helvetica', 8.5)
-            pdf.drawRightString(page_width - margin, page_height - 28, 'A4 | 20 items per page')
+            pdf.drawRightString(page_width - margin, page_height - 28, f'A4 | {items_per_page} items per page')
 
             for index, row in enumerate(page_rows):
-                grid_row, column = divmod(index, 4)
+                grid_row, column = divmod(index, columns)
                 x = margin + column * cell_width
                 y = header_bottom - (grid_row + 1) * cell_height
                 pdf.setStrokeColorRGB(.82, .85, .88)
                 pdf.setLineWidth(.55)
                 pdf.roundRect(x + 2, y + 2, cell_width - 4, cell_height - 4, 3, stroke=1, fill=0)
                 image_value = next((value for value in row if isinstance(value, dict) and value.get('image')), None)
-                image_box_w, image_box_h = cell_width - 14, 72
-                image_y = y + cell_height - 80
+                image_box_h = 48 if planning_layout else 72
+                image_box_w = min(cell_width - 20, 96) if planning_layout else cell_width - 14
+                image_y = y + cell_height - image_box_h - (12 if planning_layout else 8)
                 image_drawn = False
                 if image_value:
                     try:
@@ -157,33 +163,40 @@ def table_pdf_export(request):
                     code_index = None
 
                 code_text = text_values[code_index][1] if code_index is not None else ''
-                code_lines = _pdf_wrap(code_text.replace('\n', ' ').encode('latin-1', 'replace').decode('latin-1'), 'Helvetica-Bold', 9.5, cell_width - 14, 2) if code_text else []
+                code_font = 11 if planning_layout else 9.5
+                code_leading = 13 if planning_layout else 10
+                text_top = image_y - (8 if planning_layout else 9)
+                code_lines = _pdf_wrap(code_text.replace('\n', ' ').encode('latin-1', 'replace').decode('latin-1'), 'Helvetica-Bold', code_font, cell_width - 14, 2) if code_text else []
                 pdf.setFillColorRGB(.09, .16, .28)
-                pdf.setFont('Helvetica-Bold', 9.5)
+                pdf.setFont('Helvetica-Bold', code_font)
                 for line_number, line in enumerate(code_lines):
-                    pdf.drawCentredString(x + cell_width / 2, y + cell_height - 89 - line_number * 10, line)
+                    pdf.drawCentredString(x + cell_width / 2, text_top - line_number * code_leading, line)
 
                 title_text = text_values[title_index][1] if title_index is not None else ''
-                name_y_start = y + cell_height - 89 - len(code_lines) * 10 - 2
-                title_lines = _pdf_wrap(title_text.replace('\n', ' ').encode('latin-1', 'replace').decode('latin-1'), 'Helvetica', 7.5, cell_width - 14, 2)
-                pdf.setFont('Helvetica', 7.5)
+                name_y_start = text_top - len(code_lines) * code_leading - (3 if planning_layout else 2)
+                title_font = 9.5 if planning_layout else 7.5
+                title_leading = 11 if planning_layout else 8.5
+                title_lines = _pdf_wrap(title_text.replace('\n', ' ').encode('latin-1', 'replace').decode('latin-1'), 'Helvetica', title_font, cell_width - 14, 3 if planning_layout else 2)
+                pdf.setFont('Helvetica', title_font)
                 for line_number, line in enumerate(title_lines):
-                    pdf.drawCentredString(x + cell_width / 2, name_y_start - line_number * 8.5, line)
+                    pdf.drawCentredString(x + cell_width / 2, name_y_start - line_number * title_leading, line)
 
-                detail_y = name_y_start - len(title_lines) * 8.5 - 4
+                detail_y = name_y_start - len(title_lines) * title_leading - (5 if planning_layout else 4)
+                detail_font = 8 if planning_layout else 6.2
+                detail_leading = 9 if planning_layout else 7.2
                 pdf.setFillColorRGB(.30, .35, .42)
-                pdf.setFont('Helvetica', 6.2)
+                pdf.setFont('Helvetica', detail_font)
                 visible_details = [(header, value) for position, (header, value) in enumerate(text_values)
                                    if position != title_index and position != code_index and header.strip() and header.strip().lower() not in skip_headers and value.strip()]
-                for detail_index, (header, value) in enumerate(visible_details[:4]):
+                for detail_index, (header, value) in enumerate(visible_details[:6 if planning_layout else 4]):
                     detail = f'{header[:13]}: {value.replace(chr(10), " ")}'.encode('latin-1', 'replace').decode('latin-1')
-                    lines = simpleSplit(detail, 'Helvetica', 6.2, cell_width - 14)
-                    pdf.drawCentredString(x + cell_width / 2, detail_y - detail_index * 7.2,
+                    lines = simpleSplit(detail, 'Helvetica', detail_font, cell_width - 14)
+                    pdf.drawCentredString(x + cell_width / 2, detail_y - detail_index * detail_leading,
                                           lines[0][:54] if lines else '')
 
             pdf.setFillColorRGB(.40, .44, .50)
             pdf.setFont('Helvetica', 8)
-            pdf.drawCentredString(page_width / 2, 10, f'Page {page_index + 1} of {max(1, (len(clean_rows) + 19) // 20)}  |  {len(clean_rows)} items')
+            pdf.drawCentredString(page_width / 2, 10, f'Page {page_index + 1} of {page_count}  |  {len(clean_rows)} items')
             pdf.showPage()
         pdf.save()
         return response
