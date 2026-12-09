@@ -71,8 +71,8 @@
         <label for="readinessFilter">Show</label>
         <select id="readinessFilter" name="readiness" class="sgi-select" onchange="this.form.submit()">
           <option value="all" {% if readiness_filter == 'all' %}selected{% endif %}>All items ({{ all_count }})</option>
-          <option value="insufficient" {% if readiness_filter == 'insufficient' %}selected{% endif %}>Insufficient ({{ insufficient_count }})</option>
-          <option value="sufficient" {% if readiness_filter == 'sufficient' %}selected{% endif %}>Sufficient ({{ sufficient_count }})</option>
+          <option value="incompleted" {% if readiness_filter == 'incompleted' %}selected{% endif %}>Incompleted ({{ incompleted_count }})</option>
+          <option value="completed" {% if readiness_filter == 'completed' %}selected{% endif %}>Completed ({{ completed_count }})</option>
         </select>
         {% if per_page != default_per_page %}<input type="hidden" name="per_page" value="{{ per_page }}">{% endif %}
       </form>
@@ -88,7 +88,7 @@
     {% if breakdown_rows %}
     <table id="planningBreakdownTable" class="bom-table machine-bom-view-table" style="width:100%;">
       <thead><tr>
-        <th>Image</th><th>Item</th><th>Qty / Machine</th><th>Completed Stock Available</th><th>Stock Coverage</th><th>Units Possible</th><th>Sufficient</th><th>Action</th>
+        <th>Image</th><th>Item</th><th>Qty / Machine</th><th>Completed Stock Available</th><th>Completed Coverage</th><th>Units Possible</th><th>Completed</th><th>Action</th>
       </tr></thead>
       <tbody>
         {% for row in breakdown_rows %}
@@ -104,19 +104,19 @@
             <td data-label="Completed Stock Available"><span class="sgi-badge sgi-badge-green"><i class="bi bi-check-lg"></i> Unit completed</span></td>
             <td data-label="Stock Coverage"><strong class="sufficient">100%</strong></td>
             <td data-label="Units Possible"><span style="color:var(--sgi-text-muted);">—</span></td>
-            <td data-label="Sufficient"><span class="sgi-badge sgi-badge-green"><i class="bi bi-check-lg"></i> Yes</span></td>
+            <td data-label="Completed"><span class="sgi-badge sgi-badge-green"><i class="bi bi-check-lg"></i> Completed</span></td>
             {% else %}
             <td data-label="Completed Stock Available">
               <strong class="{% if part.coverage_percent < 100 %}insufficient{% else %}sufficient{% endif %}">{{ part.completed_available|floatformat:"-2" }}</strong> {{ part.item.unit }}
               {% if part.in_process_available > 0 %}<div style="font-size:11px;color:#0284c7;font-weight:600;margin-top:2px;">+{{ part.in_process_available|floatformat:"-2" }} in process</div>{% endif %}
               <div style="font-size:11px;color:var(--sgi-text-muted);margin-top:2px;">Allocated: {{ part.completed_used|floatformat:"-2" }} completed{% if part.in_process_used > 0 %}, {{ part.in_process_used|floatformat:"-2" }} in process{% endif %}</div>
             </td>
-            <td data-label="Stock Coverage"><strong class="{% if part.coverage_percent < 100 %}insufficient{% else %}sufficient{% endif %}">{{ part.coverage_percent|floatformat:0 }}%</strong></td>
+            <td data-label="Completed Coverage"><strong class="{% if part.coverage_percent < 100 %}insufficient{% else %}sufficient{% endif %}">{{ part.coverage_percent|floatformat:0 }}%</strong></td>
             <td data-label="Units Possible">
               {% if part.units_possible > 0 %}<strong style="font-size:14px;">{{ part.units_possible }}</strong><div class="unit-mini-bars">{% for _ in part.unit_bar_range %}<div class="unit-mini-bar"></div>{% endfor %}{% if part.unit_bar_overflow %}<span style="font-size:10px;color:var(--sgi-text-muted);">+{{ part.units_possible|add:"-20" }}</span>{% endif %}</div>
               {% else %}<span style="color:var(--sgi-danger);font-size:12px;">0</span>{% endif %}
             </td>
-            <td data-label="Sufficient">{% if part.coverage_percent >= 100 %}<span class="sgi-badge sgi-badge-green"><i class="bi bi-check-lg"></i> Yes</span>{% else %}<span class="sgi-badge sgi-badge-red"><i class="bi bi-x-lg"></i> No</span>{% endif %}</td>
+            <td data-label="Completed">{% if part.coverage_percent >= 100 %}<span class="sgi-badge sgi-badge-green"><i class="bi bi-check-lg"></i> Completed</span>{% else %}<span class="sgi-badge sgi-badge-red"><i class="bi bi-x-lg"></i> Incompleted</span>{% endif %}</td>
             {% endif %}
             <td data-label="Action"><a href="{% url 'sgierp:add_stock' %}?item={{ part.item.id }}" class="btn-sgi btn-sgi-outline btn-sgi-sm" title="Add stock for {{ part.item.code }}"><i class="bi bi-plus-lg"></i> Add Item</a></td>
           </tr>
@@ -133,13 +133,13 @@
 
 {% if export_breakdown_rows %}
 <table id="planningBreakdownExportTable" class="planning-export-table" aria-hidden="true">
-  <thead><tr><th>Image</th><th>Item</th><th>Qty / Machine</th><th>Completed Stock Available</th><th>Stock Coverage</th><th>Units Possible</th><th>Sufficient</th></tr></thead>
+  <thead><tr><th>Image</th><th>Item</th><th>Qty / Machine</th><th>Completed Stock Available</th><th>Completed Coverage</th><th>Units Possible</th><th>Completed</th></tr></thead>
   <tbody>
     {% for row in export_breakdown_rows %}
     {% with part=row.part %}
     <tr>
       <td>{% if part.item.image %}<img src="{{ part.item.image.url }}" class="item-image-thumb" alt="{{ part.item.name }}" loading="eager" decoding="async">{% endif %}</td>
-      <td><strong>{{ part.item.code }}</strong> — {{ part.item.name }}</td>
+      <td><strong>{{ part.item.code }}</strong> - {{ part.item.name }}</td>
       <td>{{ part.quantity_required|floatformat:"-2" }} {{ part.item.unit }}</td>
       {% if part.already_completed %}
       <td>Unit completed</td><td>100%</td><td>—</td><td>Yes</td>
@@ -147,7 +147,7 @@
       <td>{{ part.completed_available|floatformat:"-2" }} {{ part.item.unit }}{% if part.in_process_available > 0 %} +{{ part.in_process_available|floatformat:"-2" }} in process{% endif %}; Allocated: {{ part.completed_used|floatformat:"-2" }} completed{% if part.in_process_used > 0 %}, {{ part.in_process_used|floatformat:"-2" }} in process{% endif %}</td>
       <td>{{ part.coverage_percent|floatformat:0 }}%</td>
       <td>{{ part.units_possible }}</td>
-      <td>{% if part.coverage_percent >= 100 %}Yes{% else %}No{% endif %}</td>
+      <td>{% if part.coverage_percent >= 100 %}Completed{% else %}Incompleted{% endif %}</td>
       {% endif %}
     </tr>
     {% endwith %}

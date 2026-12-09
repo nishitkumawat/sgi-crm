@@ -256,9 +256,10 @@ def planning_item_detail(request, item_id):
                 part['coverage_percent'] = 100
                 part['units_possible'] = 0
             else:
-                allocated = part['completed_used'] + part['in_process_used']
                 available = part['completed_available'] + part['in_process_available']
-                part['coverage_percent'] = min(100, (allocated / required * 100)) if required else 100
+                # In-process stock is not completed stock and must not make an item
+                # count as complete in the readiness filter or breakdown.
+                part['coverage_percent'] = min(100, (part['completed_used'] / required * 100)) if required else 100
                 part['units_possible'] = math.floor(available / required) if required else 0
             part['unit_bar_range'] = range(min(part['units_possible'], 20))
             part['unit_bar_overflow'] = part['units_possible'] > 20
@@ -267,14 +268,15 @@ def planning_item_detail(request, item_id):
         for unit in unit_list for part in unit['parts']
     ]
     readiness_filter = request.GET.get('readiness', 'all')
-    if readiness_filter not in {'all', 'insufficient', 'sufficient'}:
+    readiness_filter = {'insufficient': 'incompleted', 'sufficient': 'completed'}.get(readiness_filter, readiness_filter)
+    if readiness_filter not in {'all', 'incompleted', 'completed'}:
         readiness_filter = 'all'
-    insufficient_rows = [row for row in all_breakdown_rows if row['part']['coverage_percent'] < 100]
-    sufficient_rows = [row for row in all_breakdown_rows if row['part']['coverage_percent'] >= 100]
+    incompleted_rows = [row for row in all_breakdown_rows if row['part']['coverage_percent'] < 100]
+    completed_rows = [row for row in all_breakdown_rows if row['part']['coverage_percent'] >= 100]
     filtered_rows = {
         'all': all_breakdown_rows,
-        'insufficient': insufficient_rows,
-        'sufficient': sufficient_rows,
+        'incompleted': incompleted_rows,
+        'completed': completed_rows,
     }[readiness_filter]
     total_count = len(filtered_rows)
     if per_page == 'all':
@@ -301,8 +303,8 @@ def planning_item_detail(request, item_id):
         'export_breakdown_rows': filtered_rows,
         'readiness_filter': readiness_filter,
         'all_count': len(all_breakdown_rows),
-        'insufficient_count': len(insufficient_rows),
-        'sufficient_count': len(sufficient_rows),
+        'incompleted_count': len(incompleted_rows),
+        'completed_count': len(completed_rows),
         'page_obj': page_obj,
         'per_page': per_page,
         'default_per_page': default_per_page,

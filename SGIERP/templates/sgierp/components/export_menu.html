@@ -4,7 +4,7 @@
   </summary>
   <div class="export-menu-options" role="menu">
     {% if excel_href %}
-    <a role="menuitem" href="{{ excel_href }}" download class="export-menu-option"><i class="bi bi-file-earmark-spreadsheet"></i> Download Excel</a>
+    <a role="menuitem" href="{{ excel_href }}{% if excel_query %}?{{ excel_query }}{% endif %}" download class="export-menu-option"><i class="bi bi-file-earmark-spreadsheet"></i> Download Excel</a>
     {% else %}
     <button role="menuitem" type="button" class="export-menu-option" onclick="exportTableToExcel('{{ table_id }}', '{{ filename }}')"><i class="bi bi-file-earmark-spreadsheet"></i> Download Excel</button>
     {% endif %}

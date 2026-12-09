@@ -254,13 +254,13 @@
       <!-- Priority Badge -->
       <div>
         {% if entry.is_fully_completed %}
-        <span class="sgi-badge sgi-badge-green"><i class="bi bi-check-lg"></i> Ready to Dispatch</span>
+        <span class="sgi-badge sgi-badge-green"><i class="bi bi-check-lg"></i> Completed</span>
         {% elif entry.is_fully_in_pipeline %}
-        <span class="sgi-badge sgi-badge-blue"><i class="bi bi-hourglass-split"></i> 100% in Pipeline</span>
+        <span class="sgi-badge sgi-badge-blue"><i class="bi bi-hourglass-split"></i> Incompleted</span>
         {% elif entry.fully_ready_units > 0 %}
-        <span class="sgi-badge sgi-badge-orange">{{ entry.fully_ready_units }}/{{ entry.quantity }} Ready</span>
+        <span class="sgi-badge sgi-badge-orange">{{ entry.fully_ready_units }}/{{ entry.quantity }} Completed</span>
         {% else %}
-        <span class="sgi-badge sgi-badge-red">Stock Short</span>
+        <span class="sgi-badge sgi-badge-red">Incompleted</span>
         {% endif %}
       </div>
     </div>
@@ -293,13 +293,13 @@
               {% if u.is_marked_done %}
               <span class="sgi-badge sgi-badge-green"><i class="bi bi-check-circle-fill"></i> Dispatched / Done</span>
               {% elif u.is_fully_completed %}
-              <span class="sgi-badge sgi-badge-green"><i class="bi bi-check-lg"></i> Ready to Dispatch</span>
+              <span class="sgi-badge sgi-badge-green"><i class="bi bi-check-lg"></i> Completed</span>
               {% elif u.is_fully_in_pipeline %}
-              <span class="sgi-badge sgi-badge-blue"><i class="bi bi-hourglass-split"></i> 100% in Pipeline</span>
+              <span class="sgi-badge sgi-badge-blue"><i class="bi bi-hourglass-split"></i> Incompleted</span>
               {% elif u.total_percent > 0 %}
-              <span style="color:var(--sgi-text-muted);">{{ u.total_percent|floatformat:1 }}% total</span>
+              <span style="color:var(--sgi-text-muted);">Incompleted · {{ u.total_percent|floatformat:1 }}% total</span>
               {% else %}
-              <span class="sgi-badge sgi-badge-red" style="font-size:11px;">Stock Short</span>
+              <span class="sgi-badge sgi-badge-red" style="font-size:11px;">Incompleted</span>
               {% endif %}
             </div>
           </div>

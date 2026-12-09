@@ -25,6 +25,7 @@
   .machine-bom-view-table th:nth-child(7),.machine-bom-view-table td:nth-child(7) { width:10%; }
   .machine-bom-view-table th:nth-child(8),.machine-bom-view-table td:nth-child(8) { width:20%; }
   .machine-bom-view-table th,.machine-bom-view-table td { overflow-wrap:anywhere;word-break:normal; }
+  .machine-bom-export-table { display:none!important; }
   .unit-mini-bars { display:flex;gap:2px;flex-wrap:wrap;align-items:center;margin-top:3px; }
   .unit-mini-bar { width:9px;height:9px;border-radius:2px;flex-shrink:0;background:var(--sgi-primary); }
   .machine-dispatch-table { width:100%; }
@@ -106,17 +107,25 @@
       Bill of Materials ({{ total_count }} components)
     </div>
     {% url 'sgierp:machine_bom_export' machine.id as bom_excel_url %}
-    {% include 'sgierp/components/export_menu.html' with table_id='machineBomTable' filename=machine.code|add:'_BOM' title='BOM '|add:machine.code excel_href=bom_excel_url small=True %}
+    {% include 'sgierp/components/export_menu.html' with table_id='machineBomExportTable' filename=machine.code|add:'_BOM' title='BOM '|add:machine.code excel_href=bom_excel_url excel_query=bom_export_query small=True %}
   </div>
   <div class="filters-bar">
     <form method="GET" class="filter-form" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
       {% if per_page %}<input type="hidden" name="per_page" value="{{ per_page }}">{% endif %}
+      <div class="sgi-input-group" style="width:auto;min-width:180px;">
+        <span class="sgi-input-icon"><i class="bi bi-funnel"></i></span>
+        <select class="sgi-input" name="readiness" aria-label="Filter BOM readiness" style="border:none;">
+          <option value="all" {% if readiness_filter == 'all' %}selected{% endif %}>All ({{ all_count }})</option>
+          <option value="completed" {% if readiness_filter == 'completed' %}selected{% endif %}>Completed ({{ completed_count }})</option>
+          <option value="incompleted" {% if readiness_filter == 'incompleted' %}selected{% endif %}>Incompleted ({{ incompleted_count }})</option>
+        </select>
+      </div>
       <div class="sgi-input-group" style="flex:1;min-width:220px;max-width:420px;">
         <span class="sgi-input-icon"><i class="bi bi-search"></i></span>
         <input type="search" class="sgi-input" name="q" value="{{ bom_search }}" placeholder="Search BOM by item ID, code or name..." style="border:none;">
       </div>
       <button type="submit" class="btn-sgi btn-sgi-primary btn-sgi-sm"><i class="bi bi-search"></i> Search</button>
-      {% if bom_search %}<a href="?{% if per_page %}per_page={{ per_page }}{% endif %}" class="btn-sgi btn-sgi-outline btn-sgi-sm">Clear</a>{% endif %}
+      {% if bom_search or readiness_filter != 'all' %}<a href="?{% if per_page %}per_page={{ per_page }}&{% endif %}readiness=all" class="btn-sgi btn-sgi-outline btn-sgi-sm">Clear</a>{% endif %}
     </form>
   </div>
   <div class="sgi-table-wrap machine-bom-wrap">
@@ -129,9 +138,9 @@
           <th>Item</th>
           <th>Qty / Machine</th>
           <th>Completed Stock Available</th>
-          <th>Stock Coverage</th>
+          <th>Completed Coverage</th>
           <th>Units Possible</th>
-          <th>Sufficient for 1 Unit?</th>
+          <th>Completed</th>
         </tr>
       </thead>
       <tbody>
@@ -163,7 +172,7 @@
             </div>
             {% endif %}
           </td>
-          <td data-label="Stock Coverage">
+          <td data-label="Completed Coverage">
             <strong {% if entry.coverage_percent < 100 %}class="insufficient"{% else %}class="sufficient"{% endif %}>{{ entry.coverage_percent|floatformat:0 }}%</strong>
           </td>
           <td data-label="Units Possible">
@@ -179,11 +188,11 @@
             <span style="color:var(--sgi-danger);font-size:12px;">0</span>
             {% endif %}
           </td>
-          <td data-label="Sufficient for 1 Unit?">
+          <td data-label="Completed">
             {% if entry.available_completed >= entry.quantity_required %}
-            <span class="sgi-badge sgi-badge-green"><i class="bi bi-check-lg"></i> Yes</span>
+            <span class="sgi-badge sgi-badge-green"><i class="bi bi-check-lg"></i> Completed</span>
             {% else %}
-            <span class="sgi-badge sgi-badge-red"><i class="bi bi-x-lg"></i> No</span>
+            <span class="sgi-badge sgi-badge-red"><i class="bi bi-x-lg"></i> Incompleted</span>
             {% endif %}
           </td>
         </tr>
@@ -205,6 +214,26 @@
   </div>
   {% if total_count %}{% include 'sgierp/components/pagination.html' %}{% endif %}
 </div>
+
+{% if export_enriched_bom %}
+<table id="machineBomExportTable" class="machine-bom-export-table" aria-hidden="true">
+  <thead><tr><th>#</th><th>Image</th><th>Item</th><th>Qty / Machine</th><th>Completed Stock Available</th><th>Stock Coverage</th><th>Units Possible</th><th>Completed</th></tr></thead>
+  <tbody>
+    {% for entry in export_enriched_bom %}
+    <tr>
+      <td>{{ forloop.counter }}</td>
+      <td>{% if entry.item.image %}<img src="{{ entry.item.image.url }}" class="item-image-thumb" alt="{{ entry.item.name }}" loading="eager" decoding="async">{% endif %}</td>
+      <td>{{ entry.item.code }} — {{ entry.item.name }}</td>
+      <td>{{ entry.quantity_required|floatformat:2 }} {{ entry.item.unit }}</td>
+      <td>{{ entry.available_completed|floatformat:2 }} {{ entry.item.unit }}{% if entry.available_in_process > 0 %} +{{ entry.available_in_process|floatformat:2 }} in process{% endif %}</td>
+      <td>{{ entry.coverage_percent|floatformat:0 }}%</td>
+      <td>{{ entry.units_possible }}</td>
+      <td>{% if entry.available_completed >= entry.quantity_required %}Completed{% else %}Incompleted{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
 
 <!-- Dispatch readiness and build estimate (multi-unit capacity) -->
 <div class="sgi-card" style="margin-bottom:20px;">

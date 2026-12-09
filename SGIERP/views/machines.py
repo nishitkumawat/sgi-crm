@@ -2,6 +2,7 @@
 import json
 import csv
 import re
+from urllib.parse import urlencode
 from django.http import HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
@@ -337,25 +338,6 @@ def machine_detail(request, machine_id):
             or normalized_search in entry.item.name.casefold()
             or normalized_search in entry.item.code.casefold()
         ]
-    bom_quantity_total = sum((entry.quantity_required for entry in bom_items_qs), 0)
-    per_page = request.GET.get('per_page', _get_default_per_page(request))
-    if per_page == 'all':
-        bom_items = bom_items_qs
-        page_obj = None
-        total_count = len(bom_items_qs)
-        start_index = 1 if total_count else 0
-        end_index = total_count
-    else:
-        per_page_int = int(per_page)
-        paginator = Paginator(bom_items_qs, per_page_int)
-        page_obj = paginator.get_page(request.GET.get('page', 1))
-        bom_items = page_obj.object_list
-        total_count = paginator.count
-        start_index = (page_obj.number - 1) * per_page_int + 1 if total_count else 0
-        end_index = min(page_obj.number * per_page_int, total_count)
-    dispatches = machine.dispatches.select_related('dispatched_by').order_by('-dispatch_date')[:20]
-    dispatch_total_count = sum(d.machine_count for d in dispatches)
-
     # Use the full BOM for the build estimate, even when the table is filtered
     # or paginated. Stock is taken from the completed process, which is what
     # dispatch consumes. Also fetch in-process stock (excluding completed and rejected).
@@ -377,6 +359,46 @@ def machine_detail(request, machine_id):
                 Q(process__is_completed_process=True) | Q(process__is_rejected_process=True)
             ).values('item_id').order_by().annotate(total=Sum('quantity')).values_list('item_id', 'total')
         )
+
+    readiness_filter = request.GET.get('readiness', 'all')
+    readiness_filter = {'insufficient': 'incompleted', 'sufficient': 'completed'}.get(readiness_filter, readiness_filter)
+    if readiness_filter not in {'all', 'completed', 'incompleted'}:
+        readiness_filter = 'all'
+    all_search_matches = bom_items_qs
+    completed_count = sum(1 for entry in all_search_matches
+                          if (available_by_item.get(entry.item_id) or 0) >= entry.quantity_required)
+    incompleted_count = len(all_search_matches) - completed_count
+    if readiness_filter == 'completed':
+        bom_items_qs = [entry for entry in bom_items_qs
+                        if (available_by_item.get(entry.item_id) or 0) >= entry.quantity_required]
+    elif readiness_filter == 'incompleted':
+        bom_items_qs = [entry for entry in bom_items_qs
+                        if (available_by_item.get(entry.item_id) or 0) < entry.quantity_required]
+
+    bom_quantity_total = sum((entry.quantity_required for entry in bom_items_qs), 0)
+    per_page = request.GET.get('per_page', _get_default_per_page(request))
+    if per_page == 'all':
+        bom_items = bom_items_qs
+        page_obj = None
+        total_count = len(bom_items_qs)
+        start_index = 1 if total_count else 0
+        end_index = total_count
+    else:
+        try:
+            per_page_int = int(per_page)
+            if per_page_int not in (20, 50, 100, 500):
+                per_page_int = int(_get_default_per_page(request))
+        except (TypeError, ValueError):
+            per_page_int = int(_get_default_per_page(request))
+        per_page = str(per_page_int)
+        paginator = Paginator(bom_items_qs, per_page_int)
+        page_obj = paginator.get_page(request.GET.get('page', 1))
+        bom_items = page_obj.object_list
+        total_count = paginator.count
+        start_index = (page_obj.number - 1) * per_page_int + 1 if total_count else 0
+        end_index = min(page_obj.number * per_page_int, total_count)
+    dispatches = machine.dispatches.select_related('dispatched_by').order_by('-dispatch_date')[:20]
+    dispatch_total_count = sum(d.machine_count for d in dispatches)
 
     max_buildable = None if not all_bom_items else min(
         int(float(available_by_item.get(entry.item_id) or 0) / float(entry.quantity_required))
@@ -447,29 +469,34 @@ def machine_detail(request, machine_id):
         dispatch_readiness_percent = None
         completed_parts_count = 0
 
-    enriched_bom = []
+    def enrich_bom_rows(entries):
+        rows = []
+        for entry in entries:
+            avail = available_by_item.get(entry.item_id) or 0
+            avail_in_proc = in_process_by_item.get(entry.item_id) or 0
+            coverage_percent = (avail / entry.quantity_required * 100) if entry.quantity_required else 0
+            units_possible = int(float(avail) / float(entry.quantity_required)) if entry.quantity_required else 0
+            display_max = min(units_possible, 20) if units_possible else 0
+            rows.append({
+                'item': entry.item,
+                'quantity_required': entry.quantity_required,
+                'available_completed': avail,
+                'available_in_process': avail_in_proc,
+                'coverage_percent': coverage_percent,
+                'units_possible': units_possible,
+                'unit_bar_range': range(1, display_max + 1),
+                'unit_bar_overflow': units_possible > 20,
+            })
+        return rows
+
+    enriched_bom = enrich_bom_rows(bom_items)
+    export_enriched_bom = enrich_bom_rows(bom_items_qs)
     available_completed_total = sum((available_by_item.get(entry.item_id) or 0 for entry in bom_items_qs), 0)
     available_in_process_total = sum((in_process_by_item.get(entry.item_id) or 0 for entry in bom_items_qs), 0)
-    for entry in bom_items:
-        avail = available_by_item.get(entry.item_id) or 0
-        avail_in_proc = in_process_by_item.get(entry.item_id) or 0
-        coverage_percent = (avail / entry.quantity_required * 100) if entry.quantity_required else 0
-        units_possible = int(float(avail) / float(entry.quantity_required)) if entry.quantity_required else 0
-        display_max = min(units_possible, 20) if units_possible else 0
-        enriched_bom.append({
-            'item': entry.item,
-            'quantity_required': entry.quantity_required,
-            'available_completed': avail,
-            'available_in_process': avail_in_proc,
-            'coverage_percent': coverage_percent,
-            'units_possible': units_possible,
-            'unit_bar_range': range(1, display_max + 1),
-            'unit_bar_overflow': units_possible > 20,
-        })
-
     context = {
         'machine': machine,
         'enriched_bom': enriched_bom,
+        'export_enriched_bom': export_enriched_bom,
         'bom_quantity_total': bom_quantity_total,
         'available_completed_total': available_completed_total,
         'available_in_process_total': available_in_process_total,
@@ -483,6 +510,11 @@ def machine_detail(request, machine_id):
         'end_index': end_index,
         'total_count': total_count,
         'bom_search': bom_search,
+        'readiness_filter': readiness_filter,
+        'completed_count': completed_count,
+        'incompleted_count': incompleted_count,
+        'all_count': len(all_search_matches),
+        'bom_export_query': urlencode({'q': bom_search, 'readiness': readiness_filter}),
         'max_buildable': max_buildable,
         'max_potential_buildable': max_potential_buildable,
         'dispatch_readiness_percent': dispatch_readiness_percent,
@@ -495,7 +527,7 @@ def machine_detail(request, machine_id):
 
 @sgi_login_required
 def machine_bom_export(request, machine_id):
-    """Download the complete machine BOM as an Excel-compatible CSV."""
+    """Download the filtered machine BOM as an Excel-compatible CSV."""
     machine = get_object_or_404(Machine, id=machine_id)
     bom_items = list(
         sorted(
@@ -513,11 +545,26 @@ def machine_bom_export(request, machine_id):
             ).values('item_id').order_by().annotate(total=Sum('quantity')).values_list('item_id', 'total')
         )
 
+    bom_search = request.GET.get('q', '').strip().casefold()
+    if bom_search:
+        bom_items = [entry for entry in bom_items
+                     if bom_search in str(entry.item_id).casefold()
+                     or bom_search in entry.item.name.casefold()
+                     or bom_search in entry.item.code.casefold()]
+    readiness_filter = request.GET.get('readiness', 'all')
+    readiness_filter = {'insufficient': 'incompleted', 'sufficient': 'completed'}.get(readiness_filter, readiness_filter)
+    if readiness_filter == 'completed':
+        bom_items = [entry for entry in bom_items
+                     if (available_by_item.get(entry.item_id) or 0) >= entry.quantity_required]
+    elif readiness_filter == 'incompleted':
+        bom_items = [entry for entry in bom_items
+                     if (available_by_item.get(entry.item_id) or 0) < entry.quantity_required]
+
     response = HttpResponse(content_type='text/csv; charset=utf-8')
     response.write('\ufeff')
     response['Content-Disposition'] = f'attachment; filename="{machine.code}_bom.csv"'
     writer = csv.writer(response)
-    writer.writerow(['#', 'Item Code', 'Item Name', 'Quantity / Machine', 'Unit', 'Completed Stock Available', 'Sufficient for 1 Unit?'])
+    writer.writerow(['#', 'Item Code', 'Item Name', 'Quantity / Machine', 'Unit', 'Completed Stock Available', 'Completed'])
     for index, entry in enumerate(bom_items, start=1):
         available = available_by_item.get(entry.item_id) or 0
         writer.writerow([
@@ -527,7 +574,7 @@ def machine_bom_export(request, machine_id):
             entry.quantity_required,
             entry.item.unit,
             available,
-            'Yes' if available >= entry.quantity_required else 'No',
+            'Completed' if available >= entry.quantity_required else 'Incompleted',
         ])
     return response
 

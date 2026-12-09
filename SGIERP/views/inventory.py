@@ -159,29 +159,35 @@ def table_pdf_export(request):
                     card_text_x = image_x + image_box + 10
                     card_text_width = cell_width - (card_text_x - x) - 9
                     item_lines = _pdf_wrap(item_value.replace('\n', ' ').encode('latin-1', 'replace').decode('latin-1'),
-                                           'Helvetica-Bold', 9, card_text_width, 2)
+                                           'Helvetica-Bold', 11.2, card_text_width, 2)
                     pdf.setFillColorRGB(.09, .16, .28)
-                    pdf.setFont('Helvetica-Bold', 9)
-                    text_y = y + cell_height - 14
+                    pdf.setFont('Helvetica-Bold', 11.2)
+                    text_y = y + cell_height - 12
                     for line_number, line in enumerate(item_lines):
-                        pdf.drawString(card_text_x, text_y - line_number * 10, line)
+                        pdf.drawString(card_text_x, text_y - line_number * 12, line)
 
                     visible_details = [(header, value) for header, value in text_values
-                                       if header.strip().lower() not in {'image', 'item', 'product', 'name', 'item name'} and value.strip()]
-                    detail_y = text_y - len(item_lines) * 10 - 2
+                                       if header.strip().lower() not in {
+                                           '#', 'image', 'item', 'product', 'name', 'item name',
+                                           'completed', 'completed coverage',
+                                       } and value.strip()]
+                    detail_y = text_y - len(item_lines) * 12 - 2
+                    detail_line_height = 9.5
                     pdf.setFillColorRGB(.30, .35, .42)
-                    pdf.setFont('Helvetica', 7.2)
-                    for detail_index, (header, value) in enumerate(visible_details[:5]):
+                    pdf.setFont('Helvetica', 8.5)
+                    for header, value in visible_details[:4]:
                         short_header = {
                             'qty / machine': 'Qty / Machine',
                             'completed stock available': 'Stock Available',
-                            'stock coverage': 'Coverage',
                             'units possible': 'Units Possible',
-                            'sufficient for 1 unit?': 'Sufficient',
                         }.get(header.strip().lower(), header)
                         detail = f'{short_header}: {value.replace(chr(10), " ")}'.encode('latin-1', 'replace').decode('latin-1')
-                        lines = simpleSplit(detail, 'Helvetica', 7.2, card_text_width)
-                        pdf.drawString(card_text_x, detail_y - detail_index * 9, lines[0][:100] if lines else '')
+                        lines = simpleSplit(detail, 'Helvetica', 8.5, card_text_width)
+                        for line in lines[:2]:
+                            if detail_y < y + 7:
+                                break
+                            pdf.drawString(card_text_x, detail_y, line)
+                            detail_y -= detail_line_height
                     continue
 
                 image_box_h = 38 if planning_layout else 72
