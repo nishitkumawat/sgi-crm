@@ -242,8 +242,9 @@ def planning_item_detail(request, item_id):
     ]
     enriched = _compute_plan_progress(raw_items, completed_process)
     selected_progress = next((item for item in enriched if item['id'] == selected.id), None)
+    current_user = get_sgi_user(request)
     try:
-        default_per_page = request.user.erp_profile.default_per_page
+        default_per_page = current_user.erp_profile.default_per_page if current_user else '20'
     except Exception:
         default_per_page = '20'
     per_page = request.GET.get('per_page', default_per_page)
@@ -261,9 +262,23 @@ def planning_item_detail(request, item_id):
                 part['units_possible'] = math.floor(available / required) if required else 0
             part['unit_bar_range'] = range(min(part['units_possible'], 20))
             part['unit_bar_overflow'] = part['units_possible'] > 20
-    total_count = len(unit_list)
+    all_breakdown_rows = [
+        {'unit_number': unit['unit_number'], 'part': part}
+        for unit in unit_list for part in unit['parts']
+    ]
+    readiness_filter = request.GET.get('readiness', 'all')
+    if readiness_filter not in {'all', 'insufficient', 'sufficient'}:
+        readiness_filter = 'all'
+    insufficient_rows = [row for row in all_breakdown_rows if row['part']['coverage_percent'] < 100]
+    sufficient_rows = [row for row in all_breakdown_rows if row['part']['coverage_percent'] >= 100]
+    filtered_rows = {
+        'all': all_breakdown_rows,
+        'insufficient': insufficient_rows,
+        'sufficient': sufficient_rows,
+    }[readiness_filter]
+    total_count = len(filtered_rows)
     if per_page == 'all':
-        unit_progress_bars = unit_list
+        breakdown_rows = filtered_rows
         page_obj = None
         start_index = 1 if total_count else 0
         end_index = total_count
@@ -275,14 +290,19 @@ def planning_item_detail(request, item_id):
         except (TypeError, ValueError):
             per_page_int = int(default_per_page) if str(default_per_page).isdigit() else 20
         per_page = str(per_page_int)
-        paginator = Paginator(unit_list, per_page_int)
+        paginator = Paginator(filtered_rows, per_page_int)
         page_obj = paginator.get_page(request.GET.get('page', 1))
-        unit_progress_bars = page_obj.object_list
+        breakdown_rows = page_obj.object_list
         start_index = (page_obj.number - 1) * per_page_int + 1 if total_count else 0
         end_index = min(page_obj.number * per_page_int, total_count)
     return render(request, 'sgierp/planning/item_detail.html', {
         'plan_item': selected_progress,
-        'unit_progress_bars': unit_progress_bars,
+        'breakdown_rows': breakdown_rows,
+        'export_breakdown_rows': filtered_rows,
+        'readiness_filter': readiness_filter,
+        'all_count': len(all_breakdown_rows),
+        'insufficient_count': len(insufficient_rows),
+        'sufficient_count': len(sufficient_rows),
         'page_obj': page_obj,
         'per_page': per_page,
         'default_per_page': default_per_page,

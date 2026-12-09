@@ -857,9 +857,10 @@ document.addEventListener('click', async function(event) {
       const encode = loadedImage => {
         try {
           const canvas = document.createElement('canvas');
-          canvas.width = 72; canvas.height = 72;
-          canvas.getContext('2d').drawImage(loadedImage, 0, 0, 72, 72);
-          exportImageData.set(image, canvas.toDataURL('image/jpeg', 0.78));
+          const imageSize = preloadPlanningImages ? 56 : 72;
+          canvas.width = imageSize; canvas.height = imageSize;
+          canvas.getContext('2d').drawImage(loadedImage, 0, 0, imageSize, imageSize);
+          exportImageData.set(image, canvas.toDataURL('image/jpeg', preloadPlanningImages ? 0.72 : 0.78));
         } catch (_) {}
         resolve();
       };
