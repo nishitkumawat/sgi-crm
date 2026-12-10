@@ -102,6 +102,7 @@ def process_age_alert_check(request):
     if user is None:
         return JsonResponse({'alerts': [], 'unread_count': 0})
     try:
+        is_dashboard = request.GET.get('dashboard') == '1'
         today = timezone.localdate()
         today_start = timezone.make_aware(datetime.combine(today, time.min))
         tomorrow_start = today_start + timedelta(days=1)
