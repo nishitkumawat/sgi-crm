@@ -149,7 +149,8 @@ document.addEventListener('DOMContentLoaded', function () {
       if (e.target instanceof Element && e.target.closest('.item-image-thumb')) return;
       // Skip if it's a same-page anchor, mailto, tel, or has data-confirm
       if (href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:') ||
-          this.hasAttribute('download') || this.hasAttribute('data-confirm') || this.classList.contains('no-loader')) {
+          this.hasAttribute('download') || this.hasAttribute('data-confirm') ||
+          this.target === '_blank' || this.classList.contains('no-loader')) {
         return;
       }
       showPageLoader();

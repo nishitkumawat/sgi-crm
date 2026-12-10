@@ -297,9 +297,7 @@
               {% elif u.is_fully_in_pipeline %}
               <span class="sgi-badge sgi-badge-blue"><i class="bi bi-hourglass-split"></i> Incompleted</span>
               {% elif u.total_percent > 0 %}
-              <span style="color:var(--sgi-text-muted);">Incompleted · {{ u.total_percent|floatformat:1 }}% total</span>
-              {% else %}
-              <span class="sgi-badge sgi-badge-red" style="font-size:11px;">Incompleted</span>
+              <span style="color:var(--sgi-text-muted);">{{ u.total_percent|floatformat:1 }}% total</span>
               {% endif %}
             </div>
           </div>
