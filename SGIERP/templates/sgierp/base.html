@@ -147,7 +147,7 @@
           {{ page_title|default:"SGIERP" }}
         </div>
         <div class="topbar-actions">
-          <div class="alerts-widget" data-alerts-widget data-check-url="{% url 'sgierp:alerts_check' %}" data-alerts-url="{% url 'sgierp:alerts' %}" data-alert-user="{{ sgi_user.id }}" data-dashboard="{% if request.resolver_match.url_name == 'dashboard' or request.resolver_match.url_name == 'dashboard_alt' %}true{% else %}false{% endif %}">
+          <div class="alerts-widget" data-alerts-widget data-check-url="{% url 'sgierp:alerts_check' %}" data-alerts-url="{% url 'sgierp:alerts' %}" data-alert-user="{{ sgi_user.id }}" data-today="{% now 'Y-m-d' %}" data-dashboard="{% if request.resolver_match.url_name == 'dashboard' or request.resolver_match.url_name == 'dashboard_alt' %}true{% else %}false{% endif %}" data-alert-page="{% if request.resolver_match.url_name == 'alerts' %}true{% else %}false{% endif %}">
             <a href="{% url 'sgierp:alerts' %}" class="topbar-btn alerts-toggle" aria-label="Open full alerts page" title="Alerts">
               <i class="bi bi-bell"></i>
               <span class="alerts-count" data-alert-count {% if not sgi_alerts_unread_count %}hidden{% endif %}>{{ sgi_alerts_unread_count|default:0 }}</span>

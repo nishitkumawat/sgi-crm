@@ -8,6 +8,7 @@ from django.core.paginator import Paginator
 from django.views.decorators.http import require_POST
 from django.contrib.auth.hashers import make_password
 from django.utils import timezone
+from django.urls import reverse
 import re
 
 from SGIERP.decorators import sgi_login_required, sgi_admin_required, sgi_delete_passcode_required, get_sgi_user
@@ -436,4 +437,6 @@ def save_process_alert_interval(request):
         messages.success(request, 'Process aging notifications are turned off for your account.')
     else:
         messages.success(request, f'You will receive a process aging notification every {interval_days} day(s).')
+    if interval_changed:
+        return redirect(f"{reverse('sgierp:settings')}?alerts_rescan=1")
     return redirect('sgierp:settings')

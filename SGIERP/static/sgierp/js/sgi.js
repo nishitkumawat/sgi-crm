@@ -24,25 +24,49 @@ document.addEventListener('DOMContentLoaded', function () {
   if (alertsWidget) {
     const alertsList = alertsWidget.querySelector('[data-alerts-list]');
     const alertsPopover = alertsWidget.querySelector('[data-alerts-popover]');
-    alertsPopover?.querySelector('[data-alerts-close]')?.addEventListener('click', () => { alertsPopover.hidden = true; });
+    let popoverIdleTimer = null;
+    const closeAlertsPopover = () => {
+      if (popoverIdleTimer) window.clearTimeout(popoverIdleTimer);
+      popoverIdleTimer = null;
+      if (alertsPopover) alertsPopover.hidden = true;
+    };
+    const resetPopoverIdleTimer = () => {
+      if (!alertsPopover || alertsPopover.hidden) return;
+      if (popoverIdleTimer) window.clearTimeout(popoverIdleTimer);
+      popoverIdleTimer = window.setTimeout(closeAlertsPopover, 5000);
+    };
+    const pausePopoverIdleTimer = () => {
+      if (popoverIdleTimer) window.clearTimeout(popoverIdleTimer);
+      popoverIdleTimer = null;
+    };
+    alertsPopover?.querySelector('[data-alerts-close]')?.addEventListener('click', closeAlertsPopover);
+    alertsPopover?.addEventListener('pointerenter', pausePopoverIdleTimer);
+    alertsPopover?.addEventListener('pointerleave', resetPopoverIdleTimer);
+    alertsPopover?.addEventListener('focusout', event => {
+      if (!alertsPopover.contains(event.relatedTarget)) resetPopoverIdleTimer();
+    });
+    ['pointermove', 'pointerdown', 'focusin', 'keydown'].forEach(eventName => {
+      alertsPopover?.addEventListener(eventName, resetPopoverIdleTimer);
+    });
     const alertsPageUrl = alertsWidget.dataset.alertsUrl;
+    const isDashboard = alertsWidget.dataset.dashboard === 'true';
+    const isAlertsPage = alertsWidget.dataset.alertPage === 'true';
+    const today = alertsWidget.dataset.today;
+    const cacheKey = `sgi-alert-scan-cache:${alertsWidget.dataset.alertUser}:${today}`;
+    const popupKey = `sgi-alert-popup-v2:${alertsWidget.dataset.alertUser}:${today}:daily`;
     const renderAlerts = (data) => {
       document.querySelectorAll('[data-alert-count]').forEach(badge => {
         const count = Number(data.unread_count || 0);
         badge.textContent = count > 99 ? '99+' : String(count);
         badge.hidden = count === 0;
       });
-      return data.alerts || [];
     };
-    const showDesktopPopups = (alerts, today) => {
+    const showDesktopPopups = (alerts) => {
       if (!window.matchMedia('(min-width: 993px)').matches || !alerts.length || !alertsList || !alertsPopover) return;
-      const userKey = alertsWidget.dataset.alertUser || 'user';
-      const dashboardPage = alertsWidget.dataset.dashboard === 'true';
-      const dailyKey = `sgi-alert-popup-v2:${userKey}:${today}:daily`;
-      if (!dashboardPage) {
+      if (!isDashboard) {
         try {
-          if (localStorage.getItem(dailyKey)) return;
-          localStorage.setItem(dailyKey, '1');
+          if (localStorage.getItem(popupKey)) return;
+          localStorage.setItem(popupKey, '1');
         } catch (_) {}
       }
 
@@ -83,23 +107,61 @@ document.addEventListener('DOMContentLoaded', function () {
           alertsPopover.append(footer);
         }
         alertsPopover.hidden = false;
+        resetPopoverIdleTimer();
       };
       renderPage();
     };
-    const checkUrl = new URL(alertsWidget.dataset.checkUrl, window.location.href);
-    if (alertsWidget.dataset.dashboard === 'true') checkUrl.searchParams.set('dashboard', '1');
-    fetch(checkUrl, {
-      method: 'GET',
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: { 'X-Requested-With': 'XMLHttpRequest' },
-    }).then(response => response.ok ? response.json() : null)
-      .then(data => {
-        if (!data) return;
-        const alerts = renderAlerts(data);
-        showDesktopPopups(alerts, data.today);
-      })
-      .catch(() => {});
+    const displayData = data => {
+      renderAlerts(data);
+      showDesktopPopups(isDashboard ? (data.today_alerts || data.alerts || []) : (data.unread_alerts || data.alerts || []));
+    };
+
+    let cachedData = null;
+    const params = new URLSearchParams(window.location.search);
+    const forceRescan = params.get('alerts_rescan') === '1';
+    try {
+      cachedData = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+      if (!cachedData || cachedData.today !== today || forceRescan) cachedData = null;
+      if (forceRescan) {
+        localStorage.removeItem(cacheKey);
+        localStorage.removeItem(popupKey);
+      }
+    } catch (_) { cachedData = null; }
+
+    if (isAlertsPage && cachedData) {
+      cachedData.unread_alerts = [];
+      cachedData.unread_count = 0;
+      const visibleIds = new Set([...document.querySelectorAll('[data-alert-id]')].map(row => row.dataset.alertId));
+      cachedData.today_alerts = (cachedData.today_alerts || []).filter(alert => visibleIds.has(String(alert.id)));
+      try { localStorage.setItem(cacheKey, JSON.stringify(cachedData)); } catch (_) {}
+    }
+
+    if (forceRescan) {
+      params.delete('alerts_rescan');
+      const nextUrl = `${window.location.pathname}${params.toString() ? `?${params}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+
+    if (cachedData && !isAlertsPage) {
+      displayData(cachedData);
+    } else {
+      const checkUrl = new URL(alertsWidget.dataset.checkUrl, window.location.href);
+      if (isDashboard) checkUrl.searchParams.set('dashboard', '1');
+      if (isAlertsPage) checkUrl.searchParams.set('alert_page', '1');
+      fetch(checkUrl, {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      }).then(response => response.ok ? response.json() : null)
+        .then(data => {
+          if (!data) return;
+          data.today = data.today || today;
+          try { localStorage.setItem(cacheKey, JSON.stringify(data)); } catch (_) {}
+          displayData(data);
+        })
+        .catch(() => {});
+    }
   }
 
   document.addEventListener('submit', function(event) {

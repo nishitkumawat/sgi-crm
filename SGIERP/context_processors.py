@@ -14,10 +14,7 @@ def sgi_context(request):
                 context['sgi_user'] = user
                 context['sgi_profile'] = profile
                 context['is_sgi_admin'] = profile.role in ('admin', 'manager')
-                from SGIERP.models import ProcessAgeAlert
-                context['sgi_alerts_unread_count'] = ProcessAgeAlert.objects.filter(
-                    user=user, seen_at__isnull=True
-                ).count()
+                context['sgi_alerts_unread_count'] = 0
         except Exception:
             pass
 

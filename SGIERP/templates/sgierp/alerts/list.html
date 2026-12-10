@@ -19,7 +19,7 @@
 
   <div class="alerts-page-list">
     {% for alert in alerts %}
-    <article class="alerts-page-card" {% if alert.item_url %}data-alert-item-url="{{ alert.item_url }}" tabindex="0" role="link" aria-label="Open {{ alert.item_code }} details"{% endif %}>
+    <article class="alerts-page-card" data-alert-id="{{ alert.id }}" {% if alert.item_url %}data-alert-item-url="{{ alert.item_url }}" tabindex="0" role="link" aria-label="Open {{ alert.item_code }} details"{% endif %}>
       <div class="alerts-page-icon"><i class="bi bi-hourglass-split"></i></div>
       {% if alert.image_url %}<img src="{{ alert.image_url }}" class="alerts-page-image" alt="{{ alert.item_name }}">{% else %}<div class="alerts-page-image-placeholder"><i class="bi bi-box"></i></div>{% endif %}
       <div class="alerts-page-content">

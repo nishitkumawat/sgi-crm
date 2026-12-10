@@ -19,57 +19,63 @@ def _run_daily_process_age_check(user):
     today = timezone.localdate(now)
     interval_days = user.erp_profile.process_alert_interval_days
 
+    # Keep the daily claim short. The stock scan can take much longer, and
+    # holding a transaction open for the full iteration would increase lock
+    # duration and affect unrelated requests using the same database.
     try:
         with transaction.atomic():
             _, created = ProcessAgeAlertCheck.objects.get_or_create(user=user, checked_date=today)
             if not created:
                 return
-            started = monotonic()
-            print(f"[process alerts] Started daily scan for {user.username} ({today}; interval={interval_days or 'Off'})", flush=True)
-            try:
-                ProcessAgeAlertCheck.objects.filter(user=user).exclude(checked_date=today).delete()
-                ProcessAgeAlert.objects.filter(user=user, created_at__lt=now - timedelta(days=15)).delete()
-                created_count = 0
-                if interval_days:
-                    entries = ItemProcess.objects.filter(
-                        quantity__gt=0,
-                        process__is_active=True,
-                        process__is_completed_process=False,
-                        process__is_rejected_process=False,
-                    ).select_related('item', 'process', 'assigned_to')
-
-                    alerts = []
-                    for entry in entries.iterator():
-                        started_at = entry.assigned_at or entry.updated_at
-                        if not started_at:
-                            continue
-                        started_date = timezone.localtime(started_at).date()
-                        age_days = (today - started_date).days
-                        if age_days < interval_days or age_days % interval_days:
-                            continue
-                        alerts.append(ProcessAgeAlert(
-                            user=user,
-                            item_process=entry,
-                            item=entry.item,
-                            process=entry.process,
-                            assignee=entry.assigned_to,
-                            item_code=entry.item.code,
-                            item_name=entry.item.name,
-                            process_name=entry.process.name,
-                            assignee_name=entry.assigned_to.name if entry.assigned_to else 'Unassigned',
-                            started_at=started_at,
-                            age_days=age_days,
-                        ))
-                    created_count = len(ProcessAgeAlert.objects.bulk_create(alerts, ignore_conflicts=True))
-                elapsed = monotonic() - started
-                print(f"[process alerts] Ended daily scan for {user.username} ({today}; created={created_count}; elapsed={elapsed:.2f}s)", flush=True)
-            except Exception as exc:
-                elapsed = monotonic() - started
-                print(f"[process alerts] Ended daily scan for {user.username} ({today}; failed after {elapsed:.2f}s: {exc})", flush=True)
-                raise
     except IntegrityError:
         # A concurrent request may have completed today's scan first.
-        pass
+        return
+
+    started = monotonic()
+    print(f"[process alerts] Started daily scan for {user.username} ({today}; interval={interval_days or 'Off'})", flush=True)
+    try:
+        ProcessAgeAlertCheck.objects.filter(user=user).exclude(checked_date=today).delete()
+        ProcessAgeAlert.objects.filter(user=user, created_at__lt=now - timedelta(days=15)).delete()
+        created_count = 0
+        if interval_days:
+            entries = ItemProcess.objects.filter(
+                quantity__gt=0,
+                process__is_active=True,
+                process__is_completed_process=False,
+                process__is_rejected_process=False,
+            ).select_related('item', 'process', 'assigned_to')
+
+            alerts = []
+            for entry in entries.iterator(chunk_size=1000):
+                started_at = entry.assigned_at or entry.updated_at
+                if not started_at:
+                    continue
+                started_date = timezone.localtime(started_at).date()
+                age_days = (today - started_date).days
+                if age_days < interval_days or age_days % interval_days:
+                    continue
+                alerts.append(ProcessAgeAlert(
+                    user=user,
+                    item_process=entry,
+                    item=entry.item,
+                    process=entry.process,
+                    assignee=entry.assigned_to,
+                    item_code=entry.item.code,
+                    item_name=entry.item.name,
+                    process_name=entry.process.name,
+                    assignee_name=entry.assigned_to.name if entry.assigned_to else 'Unassigned',
+                    started_at=started_at,
+                    age_days=age_days,
+                ))
+            if alerts:
+                created_count = len(ProcessAgeAlert.objects.bulk_create(alerts, ignore_conflicts=True))
+        elapsed = monotonic() - started
+        print(f"[process alerts] Ended daily scan for {user.username} ({today}; created={created_count}; elapsed={elapsed:.2f}s)", flush=True)
+    except Exception as exc:
+        # Allow a later page request to retry if this scan failed.
+        ProcessAgeAlertCheck.objects.filter(user=user, checked_date=today).delete()
+        elapsed = monotonic() - started
+        print(f"[process alerts] Ended daily scan for {user.username} ({today}; failed after {elapsed:.2f}s: {exc})", flush=True)
 
 
 def _alert_data(alert):
@@ -96,25 +102,33 @@ def process_age_alert_check(request):
     if user is None:
         return JsonResponse({'alerts': [], 'unread_count': 0})
     try:
-        is_dashboard = request.GET.get('dashboard') == '1'
         today = timezone.localdate()
         today_start = timezone.make_aware(datetime.combine(today, time.min))
         tomorrow_start = today_start + timedelta(days=1)
-        # Dashboard visits only read stored alerts after today's scan has run.
-        # The first site page of the day still starts the scan if needed.
-        if not is_dashboard or not ProcessAgeAlertCheck.objects.filter(user=user, checked_date=today).exists():
+        # Any page may start the scan once; all later pages only read stored
+        # alerts and never enter the scan/claim path again that day.
+        if not ProcessAgeAlertCheck.objects.filter(user=user, checked_date=today).exists():
             _run_daily_process_age_check(user)
-        alerts_qs = ProcessAgeAlert.objects.filter(
+        today_alerts_qs = ProcessAgeAlert.objects.filter(
             user=user,
             created_at__gte=today_start,
             created_at__lt=tomorrow_start,
         )
-        if not is_dashboard:
-            alerts_qs = alerts_qs.filter(seen_at__isnull=True)
-        alerts = list(alerts_qs[:100])
+        if user.erp_profile.process_alert_interval_days == 0:
+            today_alerts_qs = today_alerts_qs.none()
+        if request.GET.get('alert_page') == '1':
+            today_alerts_qs.filter(seen_at__isnull=True).update(seen_at=timezone.now())
+            is_alert_page = True
+        else:
+            is_alert_page = False
+        unread_alerts_qs = today_alerts_qs.filter(seen_at__isnull=True)
+        today_alerts = list(today_alerts_qs[:100])
+        unread_alerts = list(unread_alerts_qs[:100])
         return JsonResponse({
-            'alerts': [_alert_data(alert) for alert in alerts],
-            'unread_count': ProcessAgeAlert.objects.filter(user=user, seen_at__isnull=True).count(),
+            'alerts': [_alert_data(alert) for alert in today_alerts if is_dashboard],
+            'today_alerts': [_alert_data(alert) for alert in today_alerts],
+            'unread_alerts': [_alert_data(alert) for alert in unread_alerts],
+            'unread_count': 0 if is_alert_page else ProcessAgeAlert.objects.filter(user=user, seen_at__isnull=True).count(),
             'today': today.isoformat(),
         })
     except Exception:
