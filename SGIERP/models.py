@@ -197,6 +197,37 @@ class ItemProcess(models.Model):
         return f"{self.item.code} | {self.quantity} {self.item.unit} in {self.process.name}"
 
 
+class ProcessAgeAlert(models.Model):
+    """Per-user alert for stock that reaches a 5-day age milestone in a process."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sgi_process_age_alerts')
+    item_process = models.ForeignKey(ItemProcess, on_delete=models.SET_NULL, null=True, blank=True, related_name='age_alerts')
+    item = models.ForeignKey(Item, on_delete=models.SET_NULL, null=True, blank=True)
+    process = models.ForeignKey(Process, on_delete=models.SET_NULL, null=True, blank=True)
+    assignee = models.ForeignKey(Assignee, on_delete=models.SET_NULL, null=True, blank=True)
+    item_code = models.CharField(max_length=50)
+    item_name = models.CharField(max_length=200)
+    process_name = models.CharField(max_length=100)
+    assignee_name = models.CharField(max_length=200, blank=True, default='')
+    started_at = models.DateTimeField()
+    age_days = models.PositiveSmallIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    seen_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        constraints = [models.UniqueConstraint(fields=['user', 'item_process', 'started_at', 'age_days'], name='sgi_process_age_alert_uniq')]
+        indexes = [models.Index(fields=['user', 'seen_at', '-created_at'], name='sgi_age_alert_user_seen_idx')]
+
+
+class ProcessAgeAlertCheck(models.Model):
+    """Idempotency marker for a user's once-daily alert scan."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sgi_process_age_alert_checks')
+    checked_date = models.DateField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['user', 'checked_date'], name='sgi_age_alert_check_uniq')]
+
+
 # ============================================================
 # STOCK HISTORY (Track all stock movements)
 # ============================================================
@@ -527,6 +558,11 @@ class ERPUserProfile(models.Model):
         ('admin', 'Administrator'),
         ('operator', 'Operator'),
     ]
+    PROCESS_ALERT_INTERVAL_CHOICES = [
+        (0, 'Off'), (1, '1 day'), (2, '2 days'), (3, '3 days'),
+        (4, '4 days'), (5, '5 days'), (6, '6 days'), (7, '7 days'),
+        (15, '15 days'), (30, '30 days'),
+    ]
 
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='erp_profile')
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='operator')
@@ -535,6 +571,7 @@ class ERPUserProfile(models.Model):
     is_erp_active = models.BooleanField(default=True)
     default_per_page = models.CharField(max_length=10, default='20')
     primary_theme = models.CharField(max_length=20, default='orange')
+    process_alert_interval_days = models.PositiveSmallIntegerField(default=5, choices=PROCESS_ALERT_INTERVAL_CHOICES)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -8,13 +8,18 @@ from SGIERP.views import (
     planning_view, planning_list, planning_create, planning_detail, planning_item_detail, planning_edit, planning_delete, planning_reorder, planning_mark_done, planning_add_item, planning_delete_item, planning_update_qty, planning_update_tag, planning_sync_tags,
     dispatch_list, dispatch_create, dispatch_detail, dispatch_challan, dispatch_delete, dispatch_bom_preview,
     challan_list, challan_create, challan_detail, challan_print,
-    settings_view, process_create_edit, process_delete, user_list, user_create_edit, assignee_create_edit, assignee_delete, save_erp_config, change_delete_passcode,
+    settings_view, process_create_edit, process_delete, user_list, user_create_edit, assignee_create_edit, assignee_delete, save_erp_config, save_process_alert_interval, change_delete_passcode,
     error_view,
+    process_age_alert_check, process_age_alerts, process_age_alert_delete, process_age_alert_delete_all,
 )
 
 app_name = 'sgierp'
 
 urlpatterns = [
+    path('alerts/', process_age_alerts, name='alerts'),
+    path('alerts/check/', process_age_alert_check, name='alerts_check'),
+    path('alerts/<int:alert_id>/delete/', process_age_alert_delete, name='alert_delete'),
+    path('alerts/delete-all/', process_age_alert_delete_all, name='alerts_delete_all'),
     path('exports/table/pdf/', table_pdf_export, name='table_pdf_export'),
     # ---- Auth ----
     path('auth/login/', login_view, name='login'),
@@ -102,6 +107,7 @@ urlpatterns = [
     path('settings/assignee/<int:assignee_id>/edit/', assignee_create_edit, name='assignee_edit'),
     path('settings/assignee/<int:assignee_id>/delete/', assignee_delete, name='assignee_delete'),
     path('settings/config/save/', save_erp_config, name='save_erp_config'),
+    path('settings/alerts/save/', save_process_alert_interval, name='save_process_alert_interval'),
     path('settings/delete-passcode/', change_delete_passcode, name='change_delete_passcode'),
 
     # ---- Error Handling ----

@@ -12,8 +12,9 @@ from .planning import (
 )
 from .dispatch import dispatch_list, dispatch_create, dispatch_detail, dispatch_challan, dispatch_delete, dispatch_bom_preview
 from .challan import challan_list, challan_create, challan_detail, challan_print
-from .settings import settings_view, process_create_edit, process_delete, user_list, user_create_edit, assignee_create_edit, assignee_delete, save_erp_config, change_delete_passcode
+from .settings import settings_view, process_create_edit, process_delete, user_list, user_create_edit, assignee_create_edit, assignee_delete, save_erp_config, save_process_alert_interval, change_delete_passcode
 from .common import error_view, custom_404, custom_500, custom_403
+from .alerts import process_age_alert_check, process_age_alerts, process_age_alert_delete, process_age_alert_delete_all
 
 __all__ = [
     'login_view', 'logout_view', 'forgot_password_view', 'verify_otp_view', 'reset_password_view', 'signup_view',
@@ -25,6 +26,7 @@ __all__ = [
     'planning_update_tag', 'planning_sync_tags',
     'dispatch_list', 'dispatch_create', 'dispatch_detail', 'dispatch_challan', 'dispatch_delete', 'dispatch_bom_preview',
     'challan_list', 'challan_create', 'challan_detail', 'challan_print',
-    'settings_view', 'process_create_edit', 'process_delete', 'user_list', 'user_create_edit', 'assignee_create_edit', 'assignee_delete', 'save_erp_config', 'change_delete_passcode',
+    'settings_view', 'process_create_edit', 'process_delete', 'user_list', 'user_create_edit', 'assignee_create_edit', 'assignee_delete', 'save_erp_config', 'save_process_alert_interval', 'change_delete_passcode',
     'error_view',
+    'process_age_alert_check', 'process_age_alerts', 'process_age_alert_delete', 'process_age_alert_delete_all',
 ]

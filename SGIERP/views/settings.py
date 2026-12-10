@@ -7,6 +7,7 @@ from django.db.models import Q
 from django.core.paginator import Paginator
 from django.views.decorators.http import require_POST
 from django.contrib.auth.hashers import make_password
+from django.utils import timezone
 import re
 
 from SGIERP.decorators import sgi_login_required, sgi_admin_required, sgi_delete_passcode_required, get_sgi_user
@@ -88,6 +89,7 @@ def settings_view(request):
             'erp_users': erp_users,
             'assignees': assignees,
             'erp_config': user.erp_profile,
+            'alert_interval_choices': ERPUserProfile.PROCESS_ALERT_INTERVAL_CHOICES,
             'can_change_delete_passcode': (
                 user.email.strip().casefold() == DELETE_PASSCODE_ADMIN_EMAIL and
                 user.erp_profile.role == 'admin' and user.erp_profile.is_erp_active
@@ -403,3 +405,35 @@ def save_erp_config(request):
         profile.save(update_fields=['default_per_page', 'primary_theme'])
         messages.success(request, f'Your display settings were saved. Default rows per page: {default_per_page}.')
         return redirect('sgierp:settings')
+
+
+@sgi_login_required
+@require_POST
+def save_process_alert_interval(request):
+    """Save the signed-in user's process aging alert interval."""
+    user = get_sgi_user(request)
+    profile = user.erp_profile
+    raw_interval = request.POST.get('process_alert_interval_days', '5')
+    try:
+        interval_days = int(raw_interval)
+    except (TypeError, ValueError):
+        interval_days = -1
+
+    valid_intervals = [value for value, _ in ERPUserProfile.PROCESS_ALERT_INTERVAL_CHOICES]
+    if interval_days not in valid_intervals:
+        messages.error(request, 'Choose one of the available process alert intervals.')
+        return redirect('sgierp:settings')
+
+    interval_changed = profile.process_alert_interval_days != interval_days
+    profile.process_alert_interval_days = interval_days
+    profile.save(update_fields=['process_alert_interval_days'])
+    if interval_changed:
+        from SGIERP.models import ProcessAgeAlertCheck
+        ProcessAgeAlertCheck.objects.filter(user=user, checked_date=timezone.localdate()).delete()
+    if interval_days == 0:
+        from SGIERP.models import ProcessAgeAlert
+        ProcessAgeAlert.objects.filter(user=user, seen_at__isnull=True).update(seen_at=timezone.now())
+        messages.success(request, 'Process aging notifications are turned off for your account.')
+    else:
+        messages.success(request, f'You will receive a process aging notification every {interval_days} day(s).')
+    return redirect('sgierp:settings')

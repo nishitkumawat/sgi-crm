@@ -18,6 +18,90 @@ document.addEventListener('DOMContentLoaded', function () {
   // Hide loader on page load
   hidePageLoader();
 
+  // Start the once-a-day scan independently of page rendering. Failures are
+  // intentionally ignored so notifications can never block normal navigation.
+  const alertsWidget = document.querySelector('[data-alerts-widget]');
+  if (alertsWidget) {
+    const alertsList = alertsWidget.querySelector('[data-alerts-list]');
+    const alertsPopover = alertsWidget.querySelector('[data-alerts-popover]');
+    alertsPopover?.querySelector('[data-alerts-close]')?.addEventListener('click', () => { alertsPopover.hidden = true; });
+    const alertsPageUrl = alertsWidget.dataset.alertsUrl;
+    const renderAlerts = (data) => {
+      document.querySelectorAll('[data-alert-count]').forEach(badge => {
+        const count = Number(data.unread_count || 0);
+        badge.textContent = count > 99 ? '99+' : String(count);
+        badge.hidden = count === 0;
+      });
+      return data.alerts || [];
+    };
+    const showDesktopPopups = (alerts, today) => {
+      if (!window.matchMedia('(min-width: 993px)').matches || !alerts.length || !alertsList || !alertsPopover) return;
+      const userKey = alertsWidget.dataset.alertUser || 'user';
+      const dashboardPage = alertsWidget.dataset.dashboard === 'true';
+      const dailyKey = `sgi-alert-popup-v2:${userKey}:${today}:daily`;
+      if (!dashboardPage) {
+        try {
+          if (localStorage.getItem(dailyKey)) return;
+          localStorage.setItem(dailyKey, '1');
+        } catch (_) {}
+      }
+
+      let page = 0;
+      const pageSize = 4;
+      const renderPage = () => {
+        const pageAlerts = alerts.slice(page * pageSize, (page + 1) * pageSize);
+        alertsList.replaceChildren();
+        pageAlerts.forEach(alert => {
+          const row = document.createElement('a');
+          row.className = 'alerts-popover-item';
+          row.href = alertsPageUrl;
+          row.textContent = `Item ${alert.item_code} in ${alert.process_name} for ${alert.age_days} days at ${alert.assignee_name}`;
+          alertsList.append(row);
+        });
+        const oldFooter = alertsPopover.querySelector('.alerts-popover-footer');
+        oldFooter?.remove();
+        if (alerts.length > pageSize) {
+          const footer = document.createElement('div');
+          footer.className = 'alerts-popover-footer';
+          const range = document.createElement('span');
+          const first = page * pageSize + 1;
+          const last = Math.min((page + 1) * pageSize, alerts.length);
+          range.textContent = `${first}–${last} of ${alerts.length}`;
+          const controls = document.createElement('div');
+          const previous = document.createElement('button');
+          previous.type = 'button';
+          previous.textContent = 'Previous';
+          previous.disabled = page === 0;
+          previous.addEventListener('click', () => { page -= 1; renderPage(); });
+          const next = document.createElement('button');
+          next.type = 'button';
+          next.textContent = 'Next 4';
+          next.disabled = (page + 1) * pageSize >= alerts.length;
+          next.addEventListener('click', () => { page += 1; renderPage(); });
+          controls.append(previous, next);
+          footer.append(range, controls);
+          alertsPopover.append(footer);
+        }
+        alertsPopover.hidden = false;
+      };
+      renderPage();
+    };
+    const checkUrl = new URL(alertsWidget.dataset.checkUrl, window.location.href);
+    if (alertsWidget.dataset.dashboard === 'true') checkUrl.searchParams.set('dashboard', '1');
+    fetch(checkUrl, {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    }).then(response => response.ok ? response.json() : null)
+      .then(data => {
+        if (!data) return;
+        const alerts = renderAlerts(data);
+        showDesktopPopups(alerts, data.today);
+      })
+      .catch(() => {});
+  }
+
   document.addEventListener('submit', function(event) {
     const form = event.target instanceof Element ? event.target.closest('form[data-delete-action]') : null;
     if (!form) return;
@@ -121,6 +205,8 @@ document.addEventListener('DOMContentLoaded', function () {
     setImageZoom(1);
   };
   document.addEventListener('click', function (event) {
+    const alertCard = event.target instanceof Element ? event.target.closest('[data-alert-item-url]') : null;
+    if (alertCard && !event.target.closest('a, button, form')) window.location.href = alertCard.dataset.alertItemUrl;
     const thumbnail = event.target.closest('.item-image-thumb');
     if (thumbnail && imagePreview && previewImage) {
       event.preventDefault();
@@ -138,6 +224,11 @@ document.addEventListener('DOMContentLoaded', function () {
   });
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Escape') closeImagePreview();
+    const alertCard = event.target instanceof Element ? event.target.closest('[data-alert-item-url]') : null;
+    if (alertCard && !event.target.closest('a, button, form') && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      window.location.href = alertCard.dataset.alertItemUrl;
+    }
   });
 
   // Show loader when clicking links

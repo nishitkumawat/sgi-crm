@@ -34,6 +34,28 @@
   </div>
 </div>
 
+<div class="sgi-card" style="max-width:1200px;margin:0 auto 24px;">
+  <div class="sgi-card-header">
+    <div class="sgi-card-title">
+      <div class="card-icon"><i class="bi bi-bell"></i></div>
+      Process Aging Alerts
+    </div>
+  </div>
+  <div style="padding:18px;">
+    <form method="POST" action="{% url 'sgierp:save_process_alert_interval' %}" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+      {% csrf_token %}
+      <label for="processAlertInterval" class="sgi-label" style="margin:0;">Remind me every</label>
+      <select id="processAlertInterval" class="sgi-select" name="process_alert_interval_days" style="min-width:150px;">
+        {% for days, label in alert_interval_choices %}
+        <option value="{{ days }}" {% if erp_config.process_alert_interval_days == days %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn-sgi btn-sgi-primary btn-sgi-sm"><i class="bi bi-check-lg"></i> Save</button>
+    </form>
+    <div class="sgi-input-hint" style="margin-top:8px;">This setting applies only to your account. Alerts are checked once per day when you open the site.</div>
+  </div>
+</div>
+
 {% if can_change_delete_passcode %}
 <div class="sgi-card" style="max-width:1200px;margin:0 auto 24px;">
   <div class="sgi-card-header">

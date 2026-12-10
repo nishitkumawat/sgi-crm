@@ -99,6 +99,11 @@
       </a> -->
 
       <div class="sidebar-section">ADMIN</div>
+      <a href="{% url 'sgierp:alerts' %}" class="sidebar-link {% if request.resolver_match.url_name == 'alerts' %}active{% endif %}">
+        <i class="bi bi-bell sgi-icon"></i>
+        <span>Alerts</span>
+        <span class="alerts-nav-count" data-alert-count {% if not sgi_alerts_unread_count %}hidden{% endif %}>{{ sgi_alerts_unread_count|default:0 }}</span>
+      </a>
       <a href="{% url 'sgierp:settings' %}" class="sidebar-link {% if 'settings' in request.resolver_match.url_name or 'process' in request.resolver_match.url_name or 'user' in request.resolver_match.url_name %}active{% endif %}">
         <i class="bi bi-sliders sgi-icon"></i>
         <span>Settings</span>
@@ -142,6 +147,16 @@
           {{ page_title|default:"SGIERP" }}
         </div>
         <div class="topbar-actions">
+          <div class="alerts-widget" data-alerts-widget data-check-url="{% url 'sgierp:alerts_check' %}" data-alerts-url="{% url 'sgierp:alerts' %}" data-alert-user="{{ sgi_user.id }}" data-dashboard="{% if request.resolver_match.url_name == 'dashboard' or request.resolver_match.url_name == 'dashboard_alt' %}true{% else %}false{% endif %}">
+            <a href="{% url 'sgierp:alerts' %}" class="topbar-btn alerts-toggle" aria-label="Open full alerts page" title="Alerts">
+              <i class="bi bi-bell"></i>
+              <span class="alerts-count" data-alert-count {% if not sgi_alerts_unread_count %}hidden{% endif %}>{{ sgi_alerts_unread_count|default:0 }}</span>
+            </a>
+            <div class="alerts-popover" data-alerts-popover hidden>
+              <div class="alerts-popover-header"><strong>Notifications</strong><div><a href="{% url 'sgierp:alerts' %}">See full plan</a><button type="button" data-alerts-close aria-label="Close notifications">×</button></div></div>
+              <div class="alerts-popover-list" data-alerts-list><div class="alerts-empty">Loading alerts…</div></div>
+            </div>
+          </div>
           <a href="{% url 'sgierp:inventory' %}?status=active" class="topbar-btn" title="Inventory">
             <i class="bi bi-boxes"></i>
           </a>

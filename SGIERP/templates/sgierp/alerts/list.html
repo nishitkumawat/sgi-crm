@@ -1,0 +1,62 @@
+{% extends "sgierp/base.html" %}
+
+{% block title %}Alerts - SGIERP{% endblock %}
+
+{% block content %}
+<div class="sgi-container">
+  <div class="alerts-page-header">
+    <div>
+      <h1>Alerts</h1>
+      {% if alerts %}<span class="alerts-page-total">{{ alerts|length }} alert{{ alerts|length|pluralize }}</span>{% endif %}
+    </div>
+    {% if alerts %}
+    <form method="POST" action="{% url 'sgierp:alerts_delete_all' %}" onsubmit="return confirm('Delete all your alerts?')">
+        {% csrf_token %}
+        <button type="submit" class="alerts-delete-all-btn"><i class="bi bi-trash3"></i><span>Delete all alerts</span></button>
+    </form>
+    {% endif %}
+  </div>
+
+  <div class="alerts-page-list">
+    {% for alert in alerts %}
+    <article class="alerts-page-card" {% if alert.item_url %}data-alert-item-url="{{ alert.item_url }}" tabindex="0" role="link" aria-label="Open {{ alert.item_code }} details"{% endif %}>
+      <div class="alerts-page-icon"><i class="bi bi-hourglass-split"></i></div>
+      {% if alert.image_url %}<img src="{{ alert.image_url }}" class="alerts-page-image" alt="{{ alert.item_name }}">{% else %}<div class="alerts-page-image-placeholder"><i class="bi bi-box"></i></div>{% endif %}
+      <div class="alerts-page-content">
+        <div class="alerts-page-message">
+          <strong>{% if alert.item_url %}<a href="{{ alert.item_url }}">{{ alert.item_code }}</a>{% else %}{{ alert.item_code }}{% endif %}</strong>
+          has been in
+          {% if alert.process_url %}<a href="{{ alert.process_url }}">{{ alert.process_name }}</a>{% else %}<strong>{{ alert.process_name }}</strong>{% endif %}
+          for <strong>{{ alert.age_days }} days</strong> at
+          {% if alert.assignee_url %}<a href="{{ alert.assignee_url }}">{{ alert.assignee_name }}</a>{% else %}<strong>{{ alert.assignee_name }}</strong>{% endif %}.
+        </div>
+        <div class="alerts-page-item-name">{{ alert.item_name }} · Alerted {{ alert.created_at }}</div>
+      </div>
+      <span class="alerts-age-badge">{{ alert.age_days }} days</span>
+      <form method="POST" action="{% url 'sgierp:alert_delete' alert.id %}" class="alerts-delete-form" onsubmit="return confirm('Delete this alert?')">
+        {% csrf_token %}
+        <button type="submit" class="alerts-delete-button" aria-label="Delete alert for {{ alert.item_code }}" title="Delete alert"><i class="bi bi-trash3"></i></button>
+      </form>
+    </article>
+    {% empty %}
+    <div class="sgi-card"><div class="sgi-card-body alerts-empty-page">
+      <i class="bi bi-bell-slash"></i>
+      <strong>No process alerts</strong>
+      <span>New alerts appear when an item reaches a 5-day process milestone.</span>
+    </div></div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+  .alerts-page-header { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:0 0 20px; padding:4px 0; }
+  .alerts-page-header h1 { margin:0; color:var(--sgi-text); font-size:24px; line-height:1.25; }
+  .alerts-page-total { display:block; margin-top:4px; color:var(--sgi-text-muted); font-size:12px; }
+  .alerts-page-header form { margin:0; }
+  .alerts-delete-all-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:40px; padding:0 14px; border:1px solid var(--sgi-danger); border-radius:8px; background:#fff; color:var(--sgi-danger); font:600 13px Inter,sans-serif; cursor:pointer; transition:background .15s,color .15s; }
+  .alerts-delete-all-btn:hover { background:var(--sgi-danger); color:#fff; }
+  @media(max-width:576px) { .alerts-page-header { align-items:flex-start; } .alerts-delete-all-btn { min-height:36px; padding:0 10px; font-size:12px; } }
+</style>
+{% endblock %}
