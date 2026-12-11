@@ -35,7 +35,8 @@ def _run_daily_process_age_check(user):
     print(f"[process alerts] Started daily scan for {user.username} ({today}; interval={interval_days or 'Off'})", flush=True)
     try:
         ProcessAgeAlertCheck.objects.filter(user=user).exclude(checked_date=today).delete()
-        ProcessAgeAlert.objects.filter(user=user, created_at__lt=now - timedelta(days=15)).delete()
+        today_start = timezone.make_aware(datetime.combine(today, time.min))
+        ProcessAgeAlert.objects.filter(user=user, created_at__lt=today_start).delete()
         created_count = 0
         if interval_days:
             entries = ItemProcess.objects.filter(
@@ -114,7 +115,7 @@ def process_age_alert_check(request):
             user=user,
             created_at__gte=today_start,
             created_at__lt=tomorrow_start,
-        )
+        ).order_by('-age_days', '-created_at')
         if user.erp_profile.process_alert_interval_days == 0:
             today_alerts_qs = today_alerts_qs.none()
         if request.GET.get('alert_page') == '1':
@@ -142,8 +143,16 @@ def process_age_alerts(request):
     user = get_sgi_user(request)
     if user is None:
         return render(request, 'sgierp/alerts/list.html', {'alerts': [], 'page_title': 'Alerts'})
+    today = timezone.localdate()
+    today_start = timezone.make_aware(datetime.combine(today, time.min))
+    tomorrow_start = today_start + timedelta(days=1)
+    ProcessAgeAlert.objects.filter(user=user, created_at__lt=today_start).delete()
     ProcessAgeAlert.objects.filter(user=user, seen_at__isnull=True).update(seen_at=timezone.now())
-    alerts = ProcessAgeAlert.objects.filter(user=user).select_related('item', 'process', 'assignee')
+    alerts = ProcessAgeAlert.objects.filter(
+        user=user,
+        created_at__gte=today_start,
+        created_at__lt=tomorrow_start,
+    ).select_related('item', 'process', 'assignee').order_by('-age_days', '-created_at')
     return render(request, 'sgierp/alerts/list.html', {
         'alerts': [_alert_data(alert) for alert in alerts],
         'page_title': 'Alerts',
