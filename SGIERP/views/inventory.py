@@ -96,7 +96,7 @@ def table_pdf_export(request):
     from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, TableStyle
 
     image_rows = any(isinstance(value, dict) and value.get('image') for row in clean_rows for value in row)
-    if image_rows:
+    if image_rows or planning_layout:
         response = HttpResponse(content_type='application/pdf')
         response['Content-Disposition'] = f'attachment; filename="{filename}.pdf"'
         pdf = canvas.Canvas(response, pagesize=A4, pageCompression=1)
@@ -153,8 +153,7 @@ def table_pdf_export(request):
                         pdf.drawCentredString(image_x + image_box / 2, image_y + image_box / 2 - 3, 'No image')
 
                     text_values = [(str(headers[position]), str(value.get('text') or '') if isinstance(value, dict) else str(value or ''))
-                                   for position, value in enumerate(row)
-                                   if not isinstance(value, dict) or not value.get('image')]
+                                   for position, value in enumerate(row)]
                     item_value = next((value for header, value in text_values if header.strip().lower() in {'item', 'product', 'name', 'item name'}), '')
                     card_text_x = image_x + image_box + 10
                     card_text_width = cell_width - (card_text_x - x) - 9
@@ -171,6 +170,12 @@ def table_pdf_export(request):
                                            '#', 'image', 'item', 'product', 'name', 'item name',
                                            'completed', 'completed coverage',
                                        } and value.strip()]
+                    detail_priority = {
+                        'quantity': 0, 'qty': 0, 'qty / machine': 0,
+                        'date': 1, 'date & time': 1,
+                        'from': 2, 'to': 3, 'type': 4,
+                    }
+                    visible_details.sort(key=lambda detail: detail_priority.get(detail[0].strip().lower(), 5))
                     detail_y = text_y - len(item_lines) * 12 - 2
                     detail_line_height = 9.5
                     pdf.setFillColorRGB(.30, .35, .42)
