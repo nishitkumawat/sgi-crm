@@ -9,9 +9,11 @@ from django.db.models import Sum, Q
 from django.views.decorators.http import require_POST, require_GET
 from django.http import JsonResponse
 from django.utils import timezone
+from django.contrib.auth.hashers import check_password
+from django.db import transaction
 
 from SGIERP.decorators import sgi_login_required, sgi_delete_passcode_required, get_sgi_user
-from SGIERP.models import Machine, MachineDispatch, MachineBOM, ItemProcess, Item, ERPConfig
+from SGIERP.models import Machine, MachineDispatch, MachineBOM, ItemProcess, Item, ERPConfig, StockHistory
 from SGIERP.services import dispatch_machine, dispatch_item, dispatch_mixed, delete_dispatch, get_completed_process
 
 
@@ -268,6 +270,62 @@ def dispatch_bom_preview(request):
         'all_ok': all_ok,
         'has_bom': True,
     })
+
+
+@sgi_login_required
+@require_POST
+@transaction.atomic
+def dispatch_complete_shortage(request):
+    """Add exactly the missing BOM quantities to Completed after passcode validation."""
+    passcode = request.POST.get('delete_passcode', '')
+    config = ERPConfig.get_solo()
+    if len(passcode) != 4 or not passcode.isdigit() or not check_password(passcode, config.delete_passcode_hash):
+        return JsonResponse({'error': 'Incorrect delete passcode.'}, status=403)
+    try:
+        cart = json.loads(request.POST.get('cart_json', '[]'))
+        if not isinstance(cart, list) or not cart:
+            raise ValueError
+        needed_by_item = {}
+        for row in cart:
+            if row.get('type') == 'machine':
+                machine = Machine.objects.prefetch_related('bom_items__item').get(id=int(row['machine_id']), is_active=True)
+                count = int(row.get('count', 1))
+                if count < 1 or not machine.bom_items.exists():
+                    raise ValueError
+                for bom in machine.bom_items.all():
+                    needed_by_item[bom.item_id] = needed_by_item.get(bom.item_id, Decimal('0')) + bom.quantity_required * count
+            elif row.get('type') == 'item':
+                item_id, quantity = int(row['item_id']), Decimal(str(row['quantity']))
+                if quantity <= 0:
+                    raise ValueError
+                needed_by_item[item_id] = needed_by_item.get(item_id, Decimal('0')) + quantity
+            else:
+                raise ValueError
+    except (ValueError, TypeError, KeyError, InvalidOperation, json.JSONDecodeError, Machine.DoesNotExist):
+        return JsonResponse({'error': 'Invalid cart or quantity.'}, status=400)
+    completed = get_completed_process()
+    if not completed:
+        return JsonResponse({'error': 'No Completed process configured.'}, status=400)
+    user = get_sgi_user(request)
+    for item_id, required in needed_by_item.items():
+        try:
+            item = Item.objects.get(id=item_id, is_active=True)
+        except Item.DoesNotExist:
+            return JsonResponse({'error': 'An item in the cart no longer exists.'}, status=400)
+        stock, _ = ItemProcess.objects.select_for_update().get_or_create(item=item, process=completed)
+        missing = max(Decimal('0'), required - stock.quantity)
+        if missing:
+            stock.quantity += missing
+            stock.save(update_fields=['quantity', 'updated_at'])
+            StockHistory.objects.create(
+                item=item, from_process=None, to_process=completed, quantity=missing,
+                price=stock.price, movement_type='add', from_assignee=None, to_assignee=stock.assigned_to,
+                item_code_snapshot=item.code, item_name_snapshot=item.name, unit_snapshot=item.unit,
+                from_process_name='', to_process_name=completed.name, from_assignee_name='',
+                to_assignee_name=stock.assigned_to.name if stock.assigned_to else '',
+                performed_by=user, remarks='Added only the missing quantity for dispatch cart',
+            )
+    return JsonResponse({'ok': True})
 
 
 @sgi_login_required

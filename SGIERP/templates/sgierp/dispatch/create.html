@@ -212,6 +212,17 @@
 </div>
 </form>
 
+<div class="modal-overlay" id="shortageModal">
+  <div class="modal-box">
+    <div class="modal-header"><h3>Insufficient Completed Stock</h3><button type="button" onclick="closeShortageModal()" style="border:none;background:none;font-size:20px;cursor:pointer;color:var(--sgi-text-muted);">&times;</button></div>
+    <div class="modal-body" id="shortageModalBody"></div>
+    <div class="modal-footer">
+      <button type="button" class="btn-sgi btn-sgi-outline" onclick="closeShortageModal()">Review Cart</button>
+      <button type="button" class="btn-sgi btn-sgi-primary" id="completeShortagesBtn" onclick="completeCartShortages()"><i class="bi bi-plus-circle"></i> Add all missing items to Completed</button>
+    </div>
+  </div>
+</div>
+
 <!-- BOM Check Modal -->
 <div class="modal-overlay" id="bomModal">
   <div class="modal-box">
@@ -427,7 +438,7 @@
         if (!data.all_ok) {
           html += `<div class="sgi-alert sgi-alert-warning" style="margin-top:14px;">
             <i class="bi bi-exclamation-triangle-fill"></i>
-            Some items have <strong>insufficient</strong> completed stock. You can still add this to the cart — the final dispatch will fail with an error.
+            Some items have <strong>insufficient</strong> completed stock. Add the product to the cart and resolve shortages when confirming dispatch.
           </div>`;
         } else {
           html += `<div style="margin-top:12px;padding:10px 14px;background:var(--sgi-success-bg);border-radius:8px;color:var(--sgi-success);font-size:13px;font-weight:600;">
@@ -465,6 +476,27 @@
     document.getElementById('machineCount').value = 1;
   };
 
+  window.closeShortageModal = function() { document.getElementById('shortageModal').classList.remove('show'); };
+
+  window.completeCartShortages = async function() {
+    const passcode = window.prompt('Enter the 4-digit delete passcode to complete the missing items:');
+    if (passcode === null) return;
+    if (!/^\d{4}$/.test(passcode)) { alert('Enter a valid 4-digit passcode.'); return; }
+    const formData = new FormData();
+    formData.append('cart_json', JSON.stringify(cart));
+    formData.append('delete_passcode', passcode);
+    const csrf = document.querySelector('[name=csrfmiddlewaretoken]').value;
+    try {
+      const response = await fetch(`{% url 'sgierp:dispatch_complete_shortage' %}`, {
+        method: 'POST', headers: {'X-CSRFToken': csrf}, body: formData
+      });
+      const data = await response.json();
+      if (!response.ok) { alert(data.error || 'Could not complete missing items.'); return; }
+      closeShortageModal();
+      HTMLFormElement.prototype.submit.call(document.getElementById('dispatchForm'));
+    } catch (_) { alert('Could not complete missing items. Check your connection.'); }
+  };
+
   // Close modal on overlay click
   document.getElementById('bomModal').addEventListener('click', function(e) {
     if (e.target === this) closeBomModal();
@@ -482,8 +514,39 @@
     if (cart.length === 0) {
       e.preventDefault();
       alert('Cart is empty. Add at least one product or item.');
+      return;
     }
+    e.preventDefault();
+    showCartShortages();
   });
+
+  window.showCartShortages = async function() {
+    const requirements = new Map();
+    try {
+      for (const row of cart.filter(r => r.type === 'machine')) {
+        const response = await fetch(`{% url 'sgierp:dispatch_bom_preview' %}?machine_id=${row.machine_id}&count=${row.count}`);
+        const data = await response.json();
+        if (!response.ok || data.error) throw new Error(data.error || 'Could not check stock.');
+        data.rows.forEach(item => {
+          const entry = requirements.get(item.code) || {code:item.code,name:item.name,unit:item.unit,required:0,available:item.available};
+          entry.required += item.required;
+          entry.available = Math.min(entry.available, item.available);
+          requirements.set(item.code, entry);
+        });
+      }
+      cart.filter(r => r.type === 'item').forEach(row => {
+        const item = completedItems.find(i => i.id == row.item_id);
+        const entry = requirements.get(row.item_code) || {code:row.item_code,name:row.item_name,unit:row.unit,required:0,available:item ? Number(item.qty) : 0};
+        entry.required += Number(row.quantity);
+        requirements.set(row.item_code, entry);
+      });
+      const shortages = [...requirements.values()].filter(x => x.required > x.available);
+      if (!shortages.length) { HTMLFormElement.prototype.submit.call(document.getElementById('dispatchForm')); return; }
+      const rows = shortages.map(s => `<tr><td><strong>${s.code}</strong><br>${s.name}</td><td>${s.required.toFixed(2)} ${s.unit}</td><td>${s.available.toFixed(2)} ${s.unit}</td><td style="color:var(--sgi-danger);font-weight:700;">${(s.required-s.available).toFixed(2)} ${s.unit}</td></tr>`).join('');
+      document.getElementById('shortageModalBody').innerHTML = `<p>These items are short for the current cart:</p><table class="bom-check-table"><thead><tr><th>Item</th><th>Required</th><th>Available</th><th>Missing</th></tr></thead><tbody>${rows}</tbody></table>`;
+      document.getElementById('shortageModal').classList.add('show');
+    } catch (error) { alert(error.message || 'Could not check completed stock.'); }
+  };
 
   renderCart();
 
